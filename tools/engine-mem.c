@@ -49,12 +49,39 @@
 
 static char *read_all(const char *path, size_t *len) {
     FILE *fp = fopen(path, "rb");
-    if (!fp) return NULL;
-    fseek(fp, 0, SEEK_END);
+    if (!fp) {
+        fprintf(stderr, "engine-mem: cannot open %s\n", path);
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fprintf(stderr, "engine-mem: cannot seek %s\n", path);
+        fclose(fp);
+        return NULL;
+    }
     long sz = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
+    if (sz < 0) {
+        fprintf(stderr, "engine-mem: cannot size %s\n", path);
+        fclose(fp);
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_SET) != 0) {
+        fprintf(stderr, "engine-mem: cannot rewind %s\n", path);
+        fclose(fp);
+        return NULL;
+    }
     char *buf = (char *)malloc((size_t)sz + 1);
+    if (!buf) {
+        fprintf(stderr, "engine-mem: out of memory reading %s\n", path);
+        fclose(fp);
+        return NULL;
+    }
     size_t rd = fread(buf, 1, (size_t)sz, fp);
+    if (ferror(fp)) {
+        fprintf(stderr, "engine-mem: read error on %s\n", path);
+        free(buf);
+        fclose(fp);
+        return NULL;
+    }
     fclose(fp);
     buf[rd] = '\0';
     *len = rd;
