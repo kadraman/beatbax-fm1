@@ -24,11 +24,10 @@
 
 #include "gb_expand.h"
 #include "gb_note_desc.h"
-#include "gb_song_render.h"
+#include "gb_peak.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include "bax_libc.h"
+#include "bax_rt.h"
 
 static void inst_from_desc(gb_song_inst_t *o, const gb_note_desc_t *d) {
     memset(o, 0, sizeof(*o));
@@ -87,16 +86,28 @@ bool gb_blob_build(const bax_song_t *song, uint32_t sample_rate,
     size_t n_fx = song->effect_count;
     size_t n_ev = list.count;
 
-    gb_song_inst_t *insts = n_inst ? (gb_song_inst_t *)calloc(n_inst, sizeof(gb_song_inst_t)) : NULL;
-    gb_song_fx_t *fxs = n_fx ? (gb_song_fx_t *)calloc(n_fx, sizeof(gb_song_fx_t)) : NULL;
-    gb_song_event_t *events = n_ev ? (gb_song_event_t *)malloc(n_ev * sizeof(gb_song_event_t)) : NULL;
+    /* The blob stores instrument and effect indices as uint8_t (0xFF = no
+     * effect). Refuse rather than truncate. */
+    if (n_inst > 255u || n_fx > 255u) {
+        gb_resolved_list_free(&list);
+        if (errbuf && errbuf_len) {
+            bax_snprintf(errbuf, errbuf_len, "too many %s for the song blob (%d, limit 255)",
+                         n_inst > 255u ? "instruments" : "effects",
+                         (int)(n_inst > 255u ? n_inst : n_fx));
+        }
+        return false;
+    }
+
+    gb_song_inst_t *insts = n_inst ? (gb_song_inst_t *)bax_calloc(n_inst, sizeof(gb_song_inst_t)) : NULL;
+    gb_song_fx_t *fxs = n_fx ? (gb_song_fx_t *)bax_calloc(n_fx, sizeof(gb_song_fx_t)) : NULL;
+    gb_song_event_t *events = n_ev ? (gb_song_event_t *)bax_malloc(n_ev * sizeof(gb_song_event_t)) : NULL;
 
     if ((n_inst && !insts) || (n_fx && !fxs) || (n_ev && !events)) {
-        free(insts);
-        free(fxs);
-        free(events);
+        bax_free(insts);
+        bax_free(fxs);
+        bax_free(events);
         gb_resolved_list_free(&list);
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "out of memory");
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "out of memory: song exceeds device memory");
         return false;
     }
 
@@ -122,16 +133,17 @@ bool gb_blob_build(const bax_song_t *song, uint32_t sample_rate,
     }
 
     const char *nm = song->name[0] ? song->name : "song";
-    char *name = (char *)malloc(strlen(nm) + 1);
+    size_t nm_len = strlen(nm);
+    char *name = (char *)bax_malloc(nm_len + 1);
     if (!name) {
-        free(insts);
-        free(fxs);
-        free(events);
+        bax_free(insts);
+        bax_free(fxs);
+        bax_free(events);
         gb_resolved_list_free(&list);
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "out of memory");
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "out of memory: song exceeds device memory");
         return false;
     }
-    strcpy(name, nm);
+    memcpy(name, nm, nm_len + 1);
 
     gb_resolved_list_free(&list);
 
@@ -139,7 +151,7 @@ bool gb_blob_build(const bax_song_t *song, uint32_t sample_rate,
     out->version = GB_BLOB_VERSION;
     out->sample_rate = sample_rate;
     out->total_frames = total;
-    out->scale = (uint32_t)gb_song_peak_scale_q15(song, sample_rate);
+    out->scale = 0; /* set below, after validation, by the streaming peak pass */
     out->bpm = song->bpm > 0 ? (uint32_t)song->bpm : 128;
     out->name = name;
     out->insts = insts;
@@ -154,10 +166,14 @@ bool gb_blob_build(const bax_song_t *song, uint32_t sample_rate,
     if (gb_stream_validate(out) != 0) {
         gb_blob_free(out);
         if (errbuf && errbuf_len) {
-            snprintf(errbuf, errbuf_len, "schedule exceeds active-note pool");
+            bax_snprintf(errbuf, errbuf_len, "schedule exceeds active-note pool");
         }
         return false;
     }
+
+    /* Peak-limit scale from a streaming pass over the validated blob: no buffer
+     * proportional to song length, identical to gb_song_peak_scale_q15. */
+    out->scale = (uint32_t)gb_peak_scale_q15(out);
 
     return true;
 }
@@ -166,9 +182,9 @@ void gb_blob_free(gb_song_blob_t *blob) {
     if (!blob) {
         return;
     }
-    free((void *)blob->name);
-    free((void *)blob->insts);
-    free((void *)blob->fxs);
-    free((void *)blob->events);
+    bax_free((void *)blob->name);
+    bax_free((void *)blob->insts);
+    bax_free((void *)blob->fxs);
+    bax_free((void *)blob->events);
     memset(blob, 0, sizeof(*blob));
 }

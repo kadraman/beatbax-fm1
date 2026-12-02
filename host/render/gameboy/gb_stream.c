@@ -148,6 +148,7 @@ GB_RAMFN void gb_stream_init(gb_stream_t *st, const gb_song_blob_t *blob) {
     }
     memset(st, 0, sizeof(*st));
     st->blob = blob;
+    st->chan_mask = 0x0Fu;
     gb_channel_state_init(&st->chan);
 }
 
@@ -170,6 +171,97 @@ GB_RAMFN void gb_stream_stop(gb_stream_t *st) {
     st->next_event = 0;
     memset(st->active_valid, 0, sizeof(st->active_valid));
     gb_channel_state_init(&st->chan);
+}
+
+/*
+ * Mix the notes sounding in [start, end) into `mix` (unscaled, unclamped int32).
+ * Shared by the real-time renderer and the peak-analysis pass so both see
+ * identical sums. One SRAM copy (GB_RAMFN): the audio callback calls it directly
+ * (same section), and the main-loop peak pass reaches it with GB_FAR.
+ */
+static GB_RAMFN void gb_stream_mix(gb_stream_t *st, int32_t *mix, uint32_t start,
+                                   uint32_t end) {
+    const gb_song_blob_t *blob = st->blob;
+    gb_sample_t tmp[GB_STREAM_MAX_BLOCK];
+
+    /*
+     * Pass 1: render the continuation of notes that were already active at the
+     * start of this block (their note-on is strictly before `start`).
+     */
+    for (int s = 0; s < GB_STREAM_MAX_ACTIVE; s++) {
+        if (!st->active_valid[s]) {
+            continue;
+        }
+        gb_note_t *n = &st->active[s];
+        uint32_t n_end = st->active_start[s] + n->len;
+        if (n_end <= start || !(st->chan_mask & (1u << st->active_chan[s]))) {
+            st->active_valid[s] = 0;
+            continue;
+        }
+        uint32_t s1 = (end < n_end) ? end : n_end;
+        uint32_t count = s1 - start;
+        gb_note_step(n, tmp, count);
+        for (uint32_t i = 0; i < count; i++) {
+            mix[i] += tmp[i];
+        }
+        if (n_end <= end) {
+            st->active_valid[s] = 0;
+        }
+    }
+
+    /*
+     * Pass 2: begin events whose note-on falls in [start, end) and render their
+     * overlap immediately. A note's release tail may still be sounding from a
+     * previous slot on the same channel, so allocate a free slot (up to two per
+     * channel) instead of assuming the channel is free.
+     */
+    while (st->next_event < blob->event_count && blob->events[st->next_event].start < end) {
+        const gb_song_event_t *ev = &blob->events[st->next_event];
+        int c = ev->channel;
+        if (!(st->chan_mask & (1u << c))) { /* muted channel: the note never begins */
+            st->next_event++;
+            continue;
+        }
+        const gb_song_inst_t *inst = &blob->insts[ev->inst];
+        const gb_song_fx_t *fx = (ev->fx != GB_BLOB_FX_NONE) ? &blob->fxs[ev->fx] : NULL;
+
+        int slot = -1;
+        for (int s = 0; s < GB_STREAM_MAX_ACTIVE; s++) {
+            if (!st->active_valid[s]) {
+                slot = s;
+                break;
+            }
+        }
+        if (slot < 0) {
+            /* Pool exhausted: a pathological song overlaps more notes than the
+             * pool allows (notes shorter than the 20 ms tail). Skip rather than
+             * corrupt state; the bit-identity test will flag any real case. */
+            st->next_event++;
+            continue;
+        }
+
+        gb_note_desc_t desc;
+        gb_desc_from_compiled(&desc, inst, fx);
+        gb_note_begin_desc(&st->active[slot], &desc, ev->midi, ev->len,
+                           blob->sample_rate, ev->vol_override, &st->chan, c,
+                           ev->join != 0, ev->hold != 0, ev->start);
+        st->active_start[slot] = ev->start;
+        st->active_chan[slot] = (uint8_t)c;
+        st->active_valid[slot] = 1;
+        st->next_event++;
+
+        uint32_t n_end = ev->start + st->active[slot].len;
+        uint32_t s0 = ev->start; /* >= start */
+        uint32_t s1 = (end < n_end) ? end : n_end;
+        uint32_t count = s1 - s0;
+        gb_note_step(&st->active[slot], tmp, count);
+        for (uint32_t i = 0; i < count; i++) {
+            mix[(s0 - start) + i] += tmp[i];
+        }
+        if (n_end <= end) {
+            st->active_valid[slot] = 0;
+        }
+    }
 }
 
 GB_RAMFN void gb_stream_render_block(gb_stream_t *st, gb_sample_t *out, uint32_t nframes) {
@@ -196,82 +288,9 @@ GB_RAMFN void gb_stream_render_block(gb_stream_t *st, gb_sample_t *out, uint32_t
     }
 
     int32_t mix[GB_STREAM_MAX_BLOCK];
-    gb_sample_t tmp[GB_STREAM_MAX_BLOCK];
     memset(mix, 0, (size_t)nframes * sizeof(int32_t));
 
-    /*
-     * Pass 1: render the continuation of notes that were already active at the
-     * start of this block (their note-on is strictly before `start`).
-     */
-    for (int s = 0; s < GB_STREAM_MAX_ACTIVE; s++) {
-        if (!st->active_valid[s]) {
-            continue;
-        }
-        gb_note_t *n = &st->active[s];
-        uint32_t n_end = st->active_start[s] + n->len;
-        if (n_end <= start) {
-            st->active_valid[s] = 0;
-            continue;
-        }
-        uint32_t s1 = (end < n_end) ? end : n_end;
-        uint32_t count = s1 - start;
-        gb_note_step(n, tmp, count);
-        for (uint32_t i = 0; i < count; i++) {
-            mix[i] += tmp[i];
-        }
-        if (n_end <= end) {
-            st->active_valid[s] = 0;
-        }
-    }
-
-    /*
-     * Pass 2: begin events whose note-on falls in [start, end) and render their
-     * overlap immediately. A note's release tail may still be sounding from a
-     * previous slot on the same channel, so allocate a free slot (up to two per
-     * channel) instead of assuming the channel is free.
-     */
-    while (st->next_event < blob->event_count && blob->events[st->next_event].start < end) {
-        const gb_song_event_t *ev = &blob->events[st->next_event];
-        int c = ev->channel;
-        const gb_song_inst_t *inst = &blob->insts[ev->inst];
-        const gb_song_fx_t *fx = (ev->fx != GB_BLOB_FX_NONE) ? &blob->fxs[ev->fx] : NULL;
-
-        int slot = -1;
-        for (int s = 0; s < GB_STREAM_MAX_ACTIVE; s++) {
-            if (!st->active_valid[s]) {
-                slot = s;
-                break;
-            }
-        }
-        if (slot < 0) {
-            /* Pool exhausted: a pathological song overlaps more notes than the
-             * pool allows (notes shorter than the 20 ms tail). Skip rather than
-             * corrupt state; the bit-identity test will flag any real case. */
-            st->next_event++;
-            continue;
-        }
-
-        gb_note_desc_t desc;
-        gb_desc_from_compiled(&desc, inst, fx);
-        gb_note_begin_desc(&st->active[slot], &desc, ev->midi, ev->len,
-                           blob->sample_rate, ev->vol_override, &st->chan, c,
-                           ev->join != 0, ev->hold != 0, ev->start);
-        st->active_start[slot] = ev->start;
-        st->active_valid[slot] = 1;
-        st->next_event++;
-
-        uint32_t n_end = ev->start + st->active[slot].len;
-        uint32_t s0 = ev->start; /* >= start */
-        uint32_t s1 = (end < n_end) ? end : n_end;
-        uint32_t count = s1 - s0;
-        gb_note_step(&st->active[slot], tmp, count);
-        for (uint32_t i = 0; i < count; i++) {
-            mix[(s0 - start) + i] += tmp[i];
-        }
-        if (n_end <= end) {
-            st->active_valid[slot] = 0;
-        }
-    }
+    gb_stream_mix(st, mix, start, end);
 
     /* 3. Finalize: apply the baked peak scale + clamp (identical to offline). */
     int32_t scale = (int32_t)blob->scale;
@@ -292,4 +311,34 @@ GB_RAMFN void gb_stream_render_block(gb_stream_t *st, gb_sample_t *out, uint32_t
     if (st->frame >= blob->total_frames) {
         st->playing = 0;
     }
+}
+
+/*
+ * Peak analysis (feature 009): play the whole blob through the same mixer with
+ * no scale or clamp and report max |sample|. Memory use is one stream state and
+ * one block of int32, independent of song length. Main-loop only: it is not in
+ * SRAM and must never be called from the audio callback.
+ */
+int64_t gb_stream_peak_abs(const gb_song_blob_t *blob) {
+    gb_stream_t st;
+    GB_FAR(gb_stream_init)(&st, blob);
+    int64_t peak = 0;
+    int32_t mix[GB_STREAM_MAX_BLOCK];
+    uint32_t frame = 0;
+    while (frame < blob->total_frames) {
+        uint32_t n = blob->total_frames - frame;
+        if (n > GB_STREAM_MAX_BLOCK) {
+            n = GB_STREAM_MAX_BLOCK;
+        }
+        memset(mix, 0, (size_t)n * sizeof(int32_t));
+        GB_FAR(gb_stream_mix)(&st, mix, frame, frame + n);
+        for (uint32_t i = 0; i < n; i++) {
+            int64_t a = mix[i] < 0 ? -(int64_t)mix[i] : (int64_t)mix[i];
+            if (a > peak) {
+                peak = a;
+            }
+        }
+        frame += n;
+    }
+    return peak;
 }

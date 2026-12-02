@@ -15,8 +15,8 @@
  */
 
 #include "song_model.h"
-#include <stdlib.h>
-#include <string.h>
+#include "bax_libc.h"
+#include "bax_rt.h"
 
 void bax_song_init(bax_song_t *song) {
     if (!song) return;
@@ -35,14 +35,14 @@ void bax_song_free(bax_song_t *song) {
     if (!song) return;
 
     if (song->instruments) {
-        free(song->instruments);
+        bax_free(song->instruments);
         song->instruments = NULL;
     }
     song->instrument_count = 0;
     song->instrument_capacity = 0;
 
     if (song->effects) {
-        free(song->effects);
+        bax_free(song->effects);
         song->effects = NULL;
     }
     song->effect_count = 0;
@@ -51,10 +51,10 @@ void bax_song_free(bax_song_t *song) {
     if (song->subpatterns) {
         for (size_t i = 0; i < song->subpattern_count; i++) {
             if (song->subpatterns[i].steps) {
-                free(song->subpatterns[i].steps);
+                bax_free(song->subpatterns[i].steps);
             }
         }
-        free(song->subpatterns);
+        bax_free(song->subpatterns);
         song->subpatterns = NULL;
     }
     song->subpattern_count = 0;
@@ -63,13 +63,13 @@ void bax_song_free(bax_song_t *song) {
     if (song->patterns) {
         for (size_t i = 0; i < song->pattern_count; i++) {
             if (song->patterns[i].tokens) {
-                free(song->patterns[i].tokens);
+                bax_free(song->patterns[i].tokens);
             }
             if (song->patterns[i].rhs) {
-                free(song->patterns[i].rhs);
+                bax_free(song->patterns[i].rhs);
             }
         }
-        free(song->patterns);
+        bax_free(song->patterns);
         song->patterns = NULL;
     }
     song->pattern_count = 0;
@@ -78,10 +78,10 @@ void bax_song_free(bax_song_t *song) {
     if (song->sequences) {
         for (size_t i = 0; i < song->sequence_count; i++) {
             if (song->sequences[i].items) {
-                free(song->sequences[i].items);
+                bax_free(song->sequences[i].items);
             }
         }
-        free(song->sequences);
+        bax_free(song->sequences);
         song->sequences = NULL;
     }
     song->sequence_count = 0;
@@ -92,13 +92,13 @@ void bax_song_free(bax_song_t *song) {
             for (size_t p = 0; p < song->sections[i].part_count; p++) {
                 if (song->sections[i].parts[p].patterns) {
                     for (size_t k = 0; k < song->sections[i].parts[p].pattern_count; k++) {
-                        free(song->sections[i].parts[p].patterns[k]);
+                        bax_free(song->sections[i].parts[p].patterns[k]);
                     }
-                    free(song->sections[i].parts[p].patterns);
+                    bax_free(song->sections[i].parts[p].patterns);
                 }
             }
         }
-        free(song->sections);
+        bax_free(song->sections);
         song->sections = NULL;
     }
     song->section_count = 0;
@@ -108,12 +108,12 @@ void bax_song_free(bax_song_t *song) {
         for (size_t i = 0; i < song->form_count; i++) {
             if (song->forms[i].section_names) {
                 for (size_t k = 0; k < song->forms[i].section_count; k++) {
-                    free(song->forms[i].section_names[k]);
+                    bax_free(song->forms[i].section_names[k]);
                 }
-                free(song->forms[i].section_names);
+                bax_free(song->forms[i].section_names);
             }
         }
-        free(song->forms);
+        bax_free(song->forms);
         song->forms = NULL;
     }
     song->form_count = 0;
@@ -123,10 +123,10 @@ void bax_song_free(bax_song_t *song) {
         if (song->channels[i].ref_names) {
             for (size_t j = 0; j < song->channels[i].ref_count; j++) {
                 if (song->channels[i].ref_names[j]) {
-                    free(song->channels[i].ref_names[j]);
+                    bax_free(song->channels[i].ref_names[j]);
                 }
             }
-            free(song->channels[i].ref_names);
+            bax_free(song->channels[i].ref_names);
             song->channels[i].ref_names = NULL;
         }
         song->channels[i].ref_count = 0;
@@ -140,7 +140,7 @@ bax_instrument_t *bax_song_add_instrument(bax_song_t *song, const char *name, ba
 
     if (song->instrument_count >= song->instrument_capacity) {
         size_t new_cap = song->instrument_capacity == 0 ? 8 : song->instrument_capacity * 2;
-        bax_instrument_t *new_arr = (bax_instrument_t *)realloc(song->instruments, new_cap * sizeof(bax_instrument_t));
+        bax_instrument_t *new_arr = (bax_instrument_t *)bax_realloc(song->instruments, new_cap * sizeof(bax_instrument_t));
         if (!new_arr) return NULL;
         song->instruments = new_arr;
         song->instrument_capacity = new_cap;
@@ -167,7 +167,7 @@ bax_effect_t *bax_song_add_effect(bax_song_t *song, const char *name, bax_effect
 
     if (song->effect_count >= song->effect_capacity) {
         size_t new_cap = song->effect_capacity == 0 ? 8 : song->effect_capacity * 2;
-        bax_effect_t *new_arr = (bax_effect_t *)realloc(song->effects, new_cap * sizeof(bax_effect_t));
+        bax_effect_t *new_arr = (bax_effect_t *)bax_realloc(song->effects, new_cap * sizeof(bax_effect_t));
         if (!new_arr) return NULL;
         song->effects = new_arr;
         song->effect_capacity = new_cap;
@@ -186,7 +186,7 @@ bax_subpat_t *bax_song_add_subpat(bax_song_t *song, const char *name) {
 
     if (song->subpattern_count >= song->subpattern_capacity) {
         size_t new_cap = song->subpattern_capacity == 0 ? 8 : song->subpattern_capacity * 2;
-        bax_subpat_t *new_arr = (bax_subpat_t *)realloc(song->subpatterns, new_cap * sizeof(bax_subpat_t));
+        bax_subpat_t *new_arr = (bax_subpat_t *)bax_realloc(song->subpatterns, new_cap * sizeof(bax_subpat_t));
         if (!new_arr) return NULL;
         song->subpatterns = new_arr;
         song->subpattern_capacity = new_cap;
@@ -204,7 +204,7 @@ bax_pattern_t *bax_song_add_pattern(bax_song_t *song, const char *name) {
 
     if (song->pattern_count >= song->pattern_capacity) {
         size_t new_cap = song->pattern_capacity == 0 ? 16 : song->pattern_capacity * 2;
-        bax_pattern_t *new_arr = (bax_pattern_t *)realloc(song->patterns, new_cap * sizeof(bax_pattern_t));
+        bax_pattern_t *new_arr = (bax_pattern_t *)bax_realloc(song->patterns, new_cap * sizeof(bax_pattern_t));
         if (!new_arr) return NULL;
         song->patterns = new_arr;
         song->pattern_capacity = new_cap;
@@ -222,7 +222,7 @@ bax_sequence_t *bax_song_add_sequence(bax_song_t *song, const char *name) {
 
     if (song->sequence_count >= song->sequence_capacity) {
         size_t new_cap = song->sequence_capacity == 0 ? 8 : song->sequence_capacity * 2;
-        bax_sequence_t *new_arr = (bax_sequence_t *)realloc(song->sequences, new_cap * sizeof(bax_sequence_t));
+        bax_sequence_t *new_arr = (bax_sequence_t *)bax_realloc(song->sequences, new_cap * sizeof(bax_sequence_t));
         if (!new_arr) return NULL;
         song->sequences = new_arr;
         song->sequence_capacity = new_cap;
@@ -290,7 +290,7 @@ bax_section_t *bax_song_add_section(bax_song_t *song, const char *name) {
 
     if (song->section_count >= song->section_capacity) {
         size_t new_cap = song->section_capacity == 0 ? 8 : song->section_capacity * 2;
-        bax_section_t *new_arr = (bax_section_t *)realloc(song->sections, new_cap * sizeof(bax_section_t));
+        bax_section_t *new_arr = (bax_section_t *)bax_realloc(song->sections, new_cap * sizeof(bax_section_t));
         if (!new_arr) return NULL;
         song->sections = new_arr;
         song->section_capacity = new_cap;
@@ -308,7 +308,7 @@ bax_form_t *bax_song_add_form(bax_song_t *song, const char *name) {
 
     if (song->form_count >= song->form_capacity) {
         size_t new_cap = song->form_capacity == 0 ? 4 : song->form_capacity * 2;
-        bax_form_t *new_arr = (bax_form_t *)realloc(song->forms, new_cap * sizeof(bax_form_t));
+        bax_form_t *new_arr = (bax_form_t *)bax_realloc(song->forms, new_cap * sizeof(bax_form_t));
         if (!new_arr) return NULL;
         song->forms = new_arr;
         song->form_capacity = new_cap;

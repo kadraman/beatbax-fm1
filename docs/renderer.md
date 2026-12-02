@@ -90,32 +90,34 @@ matching Chromium's OscillatorNode. **Accepted residual** — the parity rendere
 band-limited pulse (Fourier series + `2·duty−1` DC), while this renderer keeps a naive
 ±1 square; the correlation cost is ~2% (single notes ≈ 0.98).
 
-The correlation figures below were measured against CLI **0.6.1** (pre-parity) and must
-be re-measured against the new CLI (`make test-compare`).
+Earlier figures (CLI **0.6.1**, pre-parity: `tutorial_groove` 0.970, `gb_sweep_demo`
+1.000, `gb_uge_note_demo` 1.000) are superseded by the measurements below.
 
-## Measured results (BeatBax CLI 0.6.1, 44100 Hz)
+## Measured results (BeatBax CLI 0.6.2, 44100 Hz, 2026-11-29)
 
-| Fixture | Correlation |
-|---------|-------------|
-| `tutorial_groove.bax` | 0.970 |
-| `gb_sweep_demo.bax` | 1.000 |
-| `gb_uge_note_demo.bax` | 1.000 |
+Measured with `python tools/run-compare.py <fixture>` after `make render-bax`.
 
-## Measured results (spec-112 parity CLI, 44100 Hz)
+| Fixture | Correlation | Gate (>= 0.95) |
+|---------|-------------|----------------|
+| `tutorial_groove.bax` | 0.9939 | pass |
+| `gb_sweep_demo.bax` | 0.9991 | pass |
+| `gb_uge_note_demo.bax` | 1.0000 | pass |
+| `grassland_dash.bax` | 0.9388 | **below gate** (not in the default gate set) |
 
-| Fixture | Correlation |
-|---------|-------------|
-| `tutorial_groove.bax` | 0.958 |
-| `gb_sweep_demo.bax` | 0.989 |
-| `gb_uge_note_demo.bax` | 0.951 |
+Per-channel isolation for `grassland_dash.bax` (renderer channel argument vs
+`beatbax export wav -c N`):
 
-The residual (~2%) is the band-limited pulse (naive ±1 square vs Fourier-series pulse),
-an accepted difference; see "Spec-112 parity update" above.
+| Channel | Role | Correlation |
+|---------|------|-------------|
+| 1 | Pulse 1 melody (vib / port / bend) | 0.9759 |
+| 2 | Pulse 2 harmony (arp) | 0.9916 |
+| 3 | Wave bass + wavekick (port) | **0.6440** |
+| 4 | Noise | 1.0000 |
 
-`grassland_dash.bax` renders with exact note timing and length but ~0.55
-correlation. Per-channel isolation (`render-bax -c N`) shows the drift is
-confined to the frequency-modulated channels (arp-heavy harmony 0.18, melody
-0.53, wave 0.63) while noise is exact (1.00) — a sub-sample phase drift that
-accumulates over the 20 s song in the persistent pulse/wave phase. The effect
-formulas match BeatBax (`effects/index.ts`, `pcmRenderer.ts`); this is a residual
-fixed-point accumulation, not a timing or formula error.
+The earlier ~0.55 figure (issue #12) pre-dates the effect-parity work in feature 008.
+Timing and length are exact. The remaining gap is concentrated in the **wave channel
+with portamento** (wave portamento is a linear Hz glide in BeatBax); the pulse
+channels are now at or near the accepted ~2% band-limited-pulse residual. Issue #12
+stays open for the wave-channel drift. `grassland_dash.bax` is deliberately **not**
+added to the default compare gate in `tools/run-compare.py` until it reaches 0.95,
+because the gate must stay green. It is the song embedded on the device (feature 004).

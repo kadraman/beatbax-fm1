@@ -36,9 +36,12 @@ def main():
     compile_cmd = [
         "gcc", "-std=c99", "-Wall", "-Wextra",
         "-Ihost/song",
+        "host/song/bax_rt.c",
+        "host/song/bax_libc.c",
         "host/song/song_model.c",
         "host/song/song_parse.c",
         "host/song/song_write.c",
+        "host/song/song_io.c",
         "host/tests/test_roundtrip.c",
         "-o", test_bin
     ]

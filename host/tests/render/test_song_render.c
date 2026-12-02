@@ -22,6 +22,8 @@
 #include "gb_song_render.h"
 #include "gb_note_render.h"
 #include "gb_expand.h"
+#include "bax_rt.h"
+#include "song_io.h"
 #include "song_parse.h"
 
 #include <assert.h>
@@ -43,7 +45,7 @@ static int64_t render_src_energy(const char *src) {
     for (size_t i = 0; i < len; i++) {
         energy += (int64_t)out[i] * out[i];
     }
-    free(out);
+    bax_free(out);
     bax_song_free(&song);
     return energy;
 }
@@ -111,7 +113,7 @@ static void test_render_fixture(const char *path, size_t min_samples) {
     assert(energy > 0);
 
     printf("  PASS: %s -> %zu samples (non-silent)\n", path, len);
-    free(out);
+    bax_free(out);
     bax_song_free(&song);
 }
 
@@ -156,7 +158,7 @@ static void test_temp_instrument_restore(void) {
     assert(peak2 == peak1 * 8 / 15);  /* note 2: temporary `b` (8/15 of level 15) */
     assert(peak2 < peak1);            /* override is quieter than the default */
 
-    free(out);
+    bax_free(out);
     bax_song_free(&song);
     printf("  PASS: temporary instrument restores the default\n");
 }
@@ -218,7 +220,7 @@ static void test_portamento(void) {
     assert(period_end > 0);
     assert(period_end >= 80 && period_end <= 88); /* ~84 samples = 523 Hz */
 
-    free(out);
+    bax_free(out);
     bax_song_free(&song);
     printf("  PASS: pulse portamento (exponential) glide\n");
 }
@@ -265,7 +267,7 @@ static void test_portamento_run(void) {
     assert(run_peak >= start_peak - 2);
     assert(normal_peak > 0 && normal_peak < run_peak); /* normal note decays */
 
-    free(out);
+    bax_free(out);
     bax_song_free(&song);
     printf("  PASS: pulse portamento run (voice-holding)\n");
 }
@@ -291,7 +293,7 @@ static void test_arp(void) {
     int p2 = instant_period(out, 1800, 400);
     assert(p1 > 0 && p2 > 0);
     assert(p1 != p2);
-    free(out);
+    bax_free(out);
     bax_song_free(&song);
     printf("  PASS: arpeggio cycles pitch\n");
 }
@@ -316,7 +318,7 @@ static void test_bend(void) {
     int p_end = instant_period(out, 26000, 400);
     assert(p_start > 0 && p_end > 0);
     assert(p_end < p_start); /* higher pitch = shorter period */
-    free(out);
+    bax_free(out);
     bax_song_free(&song);
     printf("  PASS: pitch bend glides pitch\n");
 }
@@ -342,7 +344,7 @@ static void test_vibrato(void) {
     int p2 = instant_period(out, 11000, 400);
     assert(p0 > 0 && p1 > 0 && p2 > 0);
     assert(p0 != p1 || p1 != p2 || p0 != p2); /* not constant */
-    free(out);
+    bax_free(out);
     bax_song_free(&song);
     printf("  PASS: vibrato modulates pitch\n");
 }

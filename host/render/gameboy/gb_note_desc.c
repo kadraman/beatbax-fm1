@@ -15,20 +15,18 @@
  */
 
 /*
- * Host-side lowering of the 002 song model into float-free note descriptors.
+ * Lowering of the 002 song model into float-free note descriptors.
  *
- * Everything here touches the song model (and a little float) and is therefore
- * host-only; the firmware never compiles it. The firmware instead reads
- * descriptors that this code serialized into the compiled song blob.
+ * Integer-only (feature 009): this file is part of the shared song engine that
+ * also runs on the FM-1 when a song is compiled on the device. The streaming
+ * player reads the descriptors this code serialized into the compiled blob.
  */
 
 #include "gb_note_desc.h"
 
 #include "gb_voice.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include "bax_libc.h"
 
 /* Resolved named-effect parameters (mirrors the pre-refactor gb_fx_t). */
 typedef struct {
@@ -63,7 +61,8 @@ static void resolve_noise_clock(const bax_instrument_t *inst, uint32_t *shift, u
     if (inst->uge_note[0]) {
         int idx = gb_huge_note_to_index(inst->uge_note);
         if (idx >= 0) {
-            uint8_t poly = gb_noise_note_poly(idx);
+            /* GB_FAR: this file runs from flash on the device; the voice helper is in SRAM. */
+            uint8_t poly = GB_FAR(gb_noise_note_poly)(idx);
             *shift = (poly >> 4) & 7u;
             *divisor = poly & 7u;
         }
@@ -95,14 +94,14 @@ static void resolve_arp(const bax_effect_t *eff, gb_fx_t *fx) {
 static void resolve_bend(const bax_effect_t *eff, gb_fx_t *fx) {
     fx->bend_delay_ms = -1;
     fx->bend_time_ms = -1;
-    snprintf(fx->bend_curve, sizeof(fx->bend_curve), "linear");
+    bax_snprintf(fx->bend_curve, sizeof(fx->bend_curve), "linear");
     const char *colon = strchr(eff->raw_expr, ':');
     if (!colon) {
         return;
     }
     const char *p = colon + 1;
     /* Fractional semitones allowed (e.g. bend:+0.5); store as Q16. */
-    fx->bend_semi_q16 = (int32_t)(atof(p) * 65536.0);
+    fx->bend_semi_q16 = (int32_t)bax_decimal_scaled(p, 65536, false);
     const char *c1 = strchr(p, ',');
     if (!c1) {
         return;
@@ -117,10 +116,10 @@ static void resolve_bend(const bax_effect_t *eff, gb_fx_t *fx) {
     fx->bend_curve[n] = '\0';
     if (c2) {
         p = c2 + 1;
-        fx->bend_delay_ms = (int)(atof(p) * 1000.0);
+        fx->bend_delay_ms = (int)bax_decimal_scaled(p, 1000, false); /* seconds -> ms, truncated */
         const char *c3 = strchr(p, ',');
         if (c3) {
-            fx->bend_time_ms = (int)(atof(c3 + 1) * 1000.0);
+            fx->bend_time_ms = (int)bax_decimal_scaled(c3 + 1, 1000, false);
         }
     }
 }
@@ -150,14 +149,19 @@ static void resolve_fx(const bax_song_t *song, const char *effect_name, gb_fx_t 
             fx->vib_rate = eff->params.vib.depth;
             fx->vib_waveform = vib_waveform_id(eff->params.vib.waveform);
             /* durationRows / delayRows -> ms; tickMs = 15000 / bpm (4 ticks per beat).
-             * Float (host-only lowering) keeps the fractional tick duration BeatBax uses. */
+             * Integer round-half-up of rows * 15000 / bpm keeps the fractional tick
+             * duration BeatBax uses, exactly, without floating point. */
             if (song->bpm > 0) {
-                double tick_ms = 15000.0 / (double)song->bpm;
+                int64_t bpm = song->bpm;
                 if (eff->params.vib.duration_rows > 0) {
-                    fx->vib_duration_ms = (int)((double)eff->params.vib.duration_rows * tick_ms + 0.5);
+                    int64_t num = (int64_t)eff->params.vib.duration_rows * 15000;
+                    fx->vib_duration_ms =
+                        (int)bax_udivmod64((uint64_t)(2 * num + bpm), (uint64_t)(2 * bpm), NULL);
                 }
                 if (eff->params.vib.delay_rows > 0) {
-                    fx->vib_delay_ms = (int)((double)eff->params.vib.delay_rows * tick_ms + 0.5);
+                    int64_t num = (int64_t)eff->params.vib.delay_rows * 15000;
+                    fx->vib_delay_ms =
+                        (int)bax_udivmod64((uint64_t)(2 * num + bpm), (uint64_t)(2 * bpm), NULL);
                 }
             }
             break;
@@ -183,7 +187,8 @@ void gb_note_desc_from_song(gb_note_desc_t *desc, const bax_song_t *song,
     memset(desc, 0, sizeof(*desc));
 
     desc->voice = (uint8_t)inst->type;
-    desc->duty_x10 = (uint32_t)(inst->duty * 10.0f + 0.5f);
+    /* tenths of a percent, rounded half up (negative or unset -> 0) */
+    desc->duty_x10 = inst->duty_x1000 > 0 ? (uint32_t)((inst->duty_x1000 + 50) / 100) : 0u;
     desc->env_initial = inst->env.present ? inst->env.level : 15;
     desc->env_period = inst->env.present ? inst->env.period : 0;
     desc->env_dir = inst->env.present ? (uint8_t)inst->env.direction : GB_ENV_FLAT;
@@ -232,7 +237,7 @@ void gb_note_begin(gb_note_t *n, const bax_song_t *song, int midi,
                    bool join, bool hold, uint32_t start_sample) {
     gb_note_desc_t desc;
     gb_note_desc_from_song(&desc, song, inst, effect_name);
-    gb_note_begin_desc(n, &desc, midi, len, sample_rate, vol_override, state, channel, join, hold, start_sample);
+    GB_FAR(gb_note_begin_desc)(n, &desc, midi, len, sample_rate, vol_override, state, channel, join, hold, start_sample);
 }
 
 uint32_t gb_render_note_full(gb_sample_t *dst, uint32_t len,
@@ -247,7 +252,7 @@ uint32_t gb_render_note_full(gb_sample_t *dst, uint32_t len,
     gb_note_desc_t desc;
     gb_note_desc_from_song(&desc, song, inst, effect_name);
     gb_note_t n;
-    gb_note_begin_desc(&n, &desc, midi, len, sample_rate, vol_override, state, channel, join, hold, start_sample);
-    gb_note_step(&n, dst, n.len);
+    GB_FAR(gb_note_begin_desc)(&n, &desc, midi, len, sample_rate, vol_override, state, channel, join, hold, start_sample);
+    GB_FAR(gb_note_step)(&n, dst, n.len);
     return n.len;
 }

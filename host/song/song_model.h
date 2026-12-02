@@ -86,7 +86,7 @@ typedef struct {
     bax_voice_type_t type;
 
     /* Pulse parameters */
-    float duty;          /* 12.5, 25.0, 50.0, 75.0 */
+    int32_t duty_x1000;  /* percent x 1000: 12500, 25000, 50000, 75000; 0 = unset */
     bax_gb_env_t env;
     bax_gb_sweep_t sweep;
 

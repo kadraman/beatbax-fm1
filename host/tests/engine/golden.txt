@@ -1,0 +1,38 @@
+OK songs/features/advanced_modifiers_demo.bax canon=3037:7fa9ecd7 blob=199/392430/0:3a5bab53
+REFUSED songs/features/local_import_example.bax parse: (import) unsupported directive: import (device songs must be self-contained)
+REFUSED songs/features/metadata_example.bax parse: (a) unsupported top-level directive: a
+REFUSED songs/features/remote_import_example.bax parse: (import) unsupported directive: import (device songs must be self-contained)
+OK songs/features/scale_awareness_demo.bax canon=1130:3380d6b0 blob=44/93096/0:89b39619
+OK songs/features/sequence_demo.bax canon=1549:f463e05c blob=47/215958/0:7970feae
+OK songs/features/simple_modifiers_demo.bax canon=1506:8b8bc186 blob=136/271105/0:d4b459de
+REFUSED songs/features/song_composition_advanced_demo.bax compile: song has no playable events
+OK songs/features/song_composition_demo.bax canon=967:334bc0a0 blob=29/43424/0:544aac32
+OK songs/features/sustain_demo.bax canon=877:77630955 blob=5/171495/0:6916ad22
+OK songs/gameboy/effects/gb_arpeggio_demo.bax canon=576:74fd1768 blob=8/147448/0:a617aa50
+OK songs/gameboy/effects/gb_bend_demo.bax canon=318:66e48755 blob=4/171495/0:9e350fd5
+REFUSED songs/gameboy/effects/gb_echo_demo.bax compile: unsupported effect: echo
+OK songs/gameboy/effects/gb_effects_demo.bax canon=153:066edbc5 blob=2/88773/0:7b9f9273
+OK songs/gameboy/effects/gb_notecut_demo.bax canon=790:52086572 blob=38/523060/0:edcc25bf
+OK songs/gameboy/effects/gb_panning_demo.bax canon=1055:7fa7c04e blob=46/171495/0:d05acbf3
+OK songs/gameboy/effects/gb_pitchbend_demo.bax canon=1345:40c56acc blob=32/760883/0:dc0d135e
+OK songs/gameboy/effects/gb_portamento_demo.bax canon=504:1ee38285 blob=32/289573/0:eb115334
+OK songs/gameboy/effects/gb_retrigger_demo.bax canon=842:62575310 blob=11/383468/0:9b992bc2
+OK songs/gameboy/effects/gb_sweep_demo.bax canon=1613:f75151a6 blob=36/311087/0:64e9b025
+REFUSED songs/gameboy/effects/gb_tremolo_demo.bax compile: unsupported effect: trem
+OK songs/gameboy/effects/gb_vibrato_demo.bax canon=857:f7f69668 blob=20/551616/0:e653eef9
+OK songs/gameboy/effects/gb_volume_slide_demo.bax canon=1658:27cd8b9e blob=12/502380/0:7bd5862d
+OK songs/gameboy/gb_sweep_demo.bax canon=966:d6c50628 blob=4/538570/0:a22a5bdf
+OK songs/gameboy/gb_uge_note_demo.bax canon=892:d72a46ef blob=32/171495/0:988ed1ed
+OK songs/gameboy/grassland_dash.bax canon=3730:7e7dab1b blob=350/929136/0:a451ef6c
+OK songs/gameboy/instruments/gb_dcm_demo.bax canon=2600:fb82473f blob=106/998707/0:a0d5562a
+OK songs/gameboy/instruments/gb_instrument_demo.bax canon=4916:ae65c523 blob=226/828094/0:ddda2c9e
+OK songs/gameboy/instruments/gb_percussion_demo.bax canon=4033:bb64667f blob=80/560499/0:79b8d0de
+OK songs/gameboy/instruments/gb_subpattern_macro_demo.bax canon=1410:f7f68ea0 blob=20/254216/0:b2a60f8c
+OK songs/gameboy/instruments/gb_sweep_demo.bax canon=966:d6c50628 blob=4/538570/0:a22a5bdf
+OK songs/gameboy/instruments/gb_uge_note_demo.bax canon=892:d72a46ef blob=32/171495/0:988ed1ed
+OK songs/gameboy/instruments/gb_wave_scan_demo.bax canon=4440:0a8b6871 blob=157/344493/0:a58a2424
+OK songs/gameboy/tutorial_groove.bax canon=1610:8505e92c blob=129/308132/0:8f9ffc26
+REFUSED songs/unsupported/bad_channel.bax parse: (channel) channel number 5 out of range (1..4)
+REFUSED songs/unsupported/empty.bax parse: (song) empty song file
+REFUSED songs/unsupported/import_directive.bax parse: (import) unsupported directive: import (device songs must be self-contained)
+REFUSED songs/unsupported/nes_chip.bax parse: (chip) unsupported chip: nes

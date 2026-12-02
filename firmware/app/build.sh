@@ -7,14 +7,24 @@
 #   # Optional for packaging (see ../README.md):
 #   export AC79_SDK=/path/to/fw-AC79_AIoT_SDK
 #
-# Output: build/beatbax-fm1-004.bin
+# Usage: build.sh [player|selftest|composer]
+#   player   (default)  feature 004 device player      -> build/beatbax-fm1-004.bin
+#   selftest            feature 009 engine self-test    -> build/beatbax-fm1-009-selftest.bin
+#   composer            feature 005 graphical composer  -> build/beatbax-fm1-005-composer.bin
+#                       (BAX_POOL_BYTES=n sets the engine pool; default in composer_app.c)
 set -e
+IMAGE="${1:-player}"
 TC="${JIELI_TOOLCHAIN:?JIELI_TOOLCHAIN must point at the JieLi pi32 toolchain (see firmware/README.md)}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/../.."
 BSP="$HERE/../third_party/felucca-bsp"
 OUT="$HERE/build"
-NAME=beatbax-fm1-004
+case "$IMAGE" in
+    player)   NAME=beatbax-fm1-004 ;;
+    selftest) NAME=beatbax-fm1-009-selftest ;;
+    composer) NAME=beatbax-fm1-005-composer ;;
+    *) echo "usage: build.sh [player|selftest|composer]" >&2; exit 2 ;;
+esac
 
 if [ ! -f "$BSP/chip/crt0.S" ]; then
     echo "error: felucca-bsp missing at $BSP — run: git submodule update --init firmware/third_party/felucca-bsp" >&2
@@ -46,17 +56,58 @@ cc_pi32() {
 cc_pi32 -c "$BSP/chip/crt0.S" -o "$OUT/crt0.o"
 cc_pi32 -c "$BSP/chip/fm1_vec.S" -o "$OUT/vec.o"
 cc_pi32 -c "$BSP/chip/fm1_isr.S" -o "$OUT/isr.o"
-cc_pi32 $CFLAGS $DEBUG_DEF -I"$BSP/chip" -I"$BSP/boards/fm1" $RENDER_INC -c "$HERE/player.c" -o "$OUT/player.o"
+if [ "$IMAGE" = "player" ]; then
+    cc_pi32 $CFLAGS $DEBUG_DEF -I"$BSP/chip" -I"$BSP/boards/fm1" $RENDER_INC -c "$HERE/player.c" -o "$OUT/player.o"
+    APP_OBJ="$OUT/player.o"
+    ENGINE_OBJS=""
+else
+    # Feature 009: the song engine (parse/write/compile/peak) runs from flash (XIP);
+    # only the renderer stays in SRAM. -DBAX_FREESTANDING routes the engine's libc
+    # needs through bax_libc (the pi32 toolchain has no C library).
+    ENG_CFLAGS="$CFLAGS -DBAX_FREESTANDING -DGB_FAR_CALLS"
+    COMPOSER_INC="-I$ROOT/host/composer -I$HERE/ui"
+    POOL_DEF=""
+    if [ -n "${BAX_POOL_BYTES:-}" ]; then
+        POOL_DEF="-DBAX_POOL_BYTES=$BAX_POOL_BYTES"
+    fi
+    ENGINE_OBJS=""
+    if [ "$IMAGE" = "composer" ]; then
+        # Feature 005: the composer core (host/composer, portable C), the panel graphics
+        # (ui/gfx.c) and the app shell (composer_app.c) on top of the 009 engine.
+        cc_pi32 $ENG_CFLAGS $POOL_DEF -I"$BSP/chip" -I"$BSP/boards/fm1" $RENDER_INC $COMPOSER_INC \
+            -c "$HERE/composer_app.c" -o "$OUT/composer_app.o"
+        APP_OBJ="$OUT/composer_app.o"
+        cc_pi32 $ENG_CFLAGS -I"$BSP/chip" -I"$BSP/boards/fm1" $RENDER_INC $COMPOSER_INC \
+            -c "$HERE/ui/gfx.c" -o "$OUT/gfx.o"
+        ENGINE_OBJS="$OUT/gfx.o"
+        for src in steps edit controls nav composer grid glyphs screens; do
+            o="$OUT/cmp_$src.o"
+            cc_pi32 $ENG_CFLAGS $RENDER_INC $COMPOSER_INC -c "$ROOT/host/composer/$src.c" -o "$o"
+            ENGINE_OBJS="$ENGINE_OBJS $o"
+        done
+    else
+        cc_pi32 $ENG_CFLAGS -I"$BSP/chip" -I"$BSP/boards/fm1" $RENDER_INC -c "$HERE/engine_selftest.c" -o "$OUT/engine_selftest.o"
+        APP_OBJ="$OUT/engine_selftest.o"
+    fi
+    for src in host/song/bax_rt.c host/song/bax_libc.c host/song/song_model.c host/song/song_parse.c \
+               host/song/song_write.c host/render/gameboy/gb_expand.c host/render/gameboy/gb_embed.c \
+               host/render/gameboy/gb_note_desc.c host/render/gameboy/gb_peak.c \
+               host/render/gameboy/gb_fingerprint.c; do
+        o="$OUT/eng_$(basename "$src" .c).o"
+        cc_pi32 $ENG_CFLAGS $RENDER_INC -c "$ROOT/$src" -o "$o"
+        ENGINE_OBJS="$ENGINE_OBJS $o"
+    done
+fi
 cc_pi32 $CFLAGS "-DGB_RAMFN=$GB_RAMFN_DEF" $RENDER_INC -c "$ROOT/host/render/gameboy/gb_period.c" -o "$OUT/gb_period.o"
 cc_pi32 $CFLAGS "-DGB_RAMFN=$GB_RAMFN_DEF" $RENDER_INC -c "$ROOT/host/render/gameboy/gb_voice.c" -o "$OUT/gb_voice.o"
 cc_pi32 $CFLAGS "-DGB_RAMFN=$GB_RAMFN_DEF" $RENDER_INC -c "$ROOT/host/render/gameboy/gb_macro.c" -o "$OUT/gb_macro.o"
 cc_pi32 $CFLAGS "-DGB_RAMFN=$GB_RAMFN_DEF" $RENDER_INC -c "$ROOT/host/render/gameboy/gb_note_render.c" -o "$OUT/gb_note_render.o"
-cc_pi32 $CFLAGS "-DGB_RAMFN=$GB_RAMFN_DEF" $RENDER_INC -c "$ROOT/host/render/gameboy/gb_stream.c" -o "$OUT/gb_stream.o"
+cc_pi32 $CFLAGS "-DGB_RAMFN=$GB_RAMFN_DEF" -DGB_FAR_CALLS $RENDER_INC -c "$ROOT/host/render/gameboy/gb_stream.c" -o "$OUT/gb_stream.o"
 cc_pi32 $CFLAGS -I"$BSP/chip" -c "$HERE/div64.c" -o "$OUT/div64.o"
 
 "$TC/pi32v2/bin/ld" -T "$HERE/app.ld" "$OUT/crt0.o" "$OUT/vec.o" "$OUT/isr.o" \
-    "$OUT/player.o" "$OUT/gb_period.o" "$OUT/gb_voice.o" "$OUT/gb_macro.o" \
-    "$OUT/gb_note_render.o" "$OUT/gb_stream.o" "$OUT/div64.o" -o "$OUT/$NAME.elf"
+    "$APP_OBJ" "$OUT/gb_period.o" "$OUT/gb_voice.o" "$OUT/gb_macro.o" \
+    "$OUT/gb_note_render.o" "$OUT/gb_stream.o" "$OUT/div64.o" $ENGINE_OBJS -o "$OUT/$NAME.elf"
 "$TC/common/bin/objcopy" -O binary -j .text "$OUT/$NAME.elf" "$OUT/text.bin"
 "$TC/common/bin/objcopy" -O binary -j .data "$OUT/$NAME.elf" "$OUT/data.bin"
 "$TC/common/bin/objcopy" -O binary -j .ram_text "$OUT/$NAME.elf" "$OUT/rt.bin"

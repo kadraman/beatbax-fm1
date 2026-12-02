@@ -27,9 +27,8 @@
 
 #include "gb_voice.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include "bax_libc.h"
+#include "bax_rt.h"
 
 typedef enum {
     GB_EV_NOTE = 0,
@@ -62,8 +61,8 @@ static uint32_t step_to_sample(const gb_expand_ctx_t *c, uint64_t step) {
     /* BeatBax rounds note starts to the nearest sample frame (pcmRenderer:
      * startSample = Math.round(time * sampleRate)). Use floor(x + 0.5) exactly so
      * odd BPM grids round identically to Math.round. */
-    return (uint32_t)((step * 30ull * (uint64_t)c->sample_rate + (uint64_t)c->bpm) /
-                      (2ull * (uint64_t)c->bpm));
+    return (uint32_t)bax_udivmod64(step * 30ull * (uint64_t)c->sample_rate + (uint64_t)c->bpm,
+                                   2ull * (uint64_t)c->bpm, NULL);
 }
 
 static uint32_t dur_to_samples(const gb_expand_ctx_t *c, uint64_t base_step, uint64_t steps) {
@@ -74,7 +73,7 @@ static uint32_t dur_to_samples(const gb_expand_ctx_t *c, uint64_t base_step, uin
 static bool list_push(gb_ev_list_t *list, const gb_ev_t *ev) {
     if (list->count >= list->cap) {
         size_t ncap = list->cap ? list->cap * 2 : 64;
-        gb_ev_t *n = (gb_ev_t *)realloc(list->items, ncap * sizeof(gb_ev_t));
+        gb_ev_t *n = (gb_ev_t *)bax_realloc(list->items, ncap * sizeof(gb_ev_t));
         if (!n) {
             return false;
         }
@@ -129,7 +128,7 @@ static bool expand_pattern(gb_expand_ctx_t *ctx, gb_ev_list_t *list,
                            int oct_offset, int vol_override, const char *default_effect,
                            uint64_t *step) {
     char cur_inst[BAX_MAX_NAME_LEN];
-    snprintf(cur_inst, sizeof(cur_inst), "%s", inst_name ? inst_name : "");
+    bax_snprintf(cur_inst, sizeof(cur_inst), "%s", inst_name ? inst_name : "");
     char temp_inst[BAX_MAX_NAME_LEN];
     temp_inst[0] = '\0';
     int temp_remaining = 0;
@@ -163,7 +162,7 @@ static bool expand_pattern(gb_expand_ctx_t *ctx, gb_ev_list_t *list,
 
             case BAX_TOKEN_INLINE_INST: {
                 if (strncmp(t->text, "inst ", 5) == 0) {
-                    snprintf(cur_inst, sizeof(cur_inst), "%s", t->text + 5);
+                    bax_snprintf(cur_inst, sizeof(cur_inst), "%s", t->text + 5);
                     temp_remaining = 0;
                 } else if (strncmp(t->text, "inst(", 5) == 0) {
                     char name[BAX_MAX_NAME_LEN];
@@ -184,7 +183,7 @@ static bool expand_pattern(gb_expand_ctx_t *ctx, gb_ev_list_t *list,
                             dur = 1;
                         }
                     }
-                    snprintf(temp_inst, sizeof(temp_inst), "%s", name);
+                    bax_snprintf(temp_inst, sizeof(temp_inst), "%s", name);
                     temp_remaining = dur;
                 } else {
                     /* Named instrument hit. */
@@ -192,7 +191,7 @@ static bool expand_pattern(gb_expand_ctx_t *ctx, gb_ev_list_t *list,
                     memset(&ev, 0, sizeof(ev));
                     ev.kind = GB_EV_NAMED;
                     ev.midi = -1;
-                    snprintf(ev.inst, sizeof(ev.inst), "%s", t->text);
+                    bax_snprintf(ev.inst, sizeof(ev.inst), "%s", t->text);
                     ev.start_sample = step_to_sample(ctx, *step);
                     ev.len_samples = dur_to_samples(ctx, *step, 1);
                     ev.vol_override = (cur_vol >= 0) ? cur_vol : vol_override;
@@ -218,8 +217,8 @@ static bool expand_pattern(gb_expand_ctx_t *ctx, gb_ev_list_t *list,
                 memset(&ev, 0, sizeof(ev));
                 ev.kind = GB_EV_NOTE;
                 ev.midi = midi;
-                snprintf(ev.inst, sizeof(ev.inst), "%s", inst);
-                snprintf(ev.effect, sizeof(ev.effect), "%s",
+                bax_snprintf(ev.inst, sizeof(ev.inst), "%s", inst);
+                bax_snprintf(ev.effect, sizeof(ev.effect), "%s",
                          t->effect_name[0] ? t->effect_name : (default_effect ? default_effect : ""));
                 ev.start_sample = step_to_sample(ctx, *step);
                 ev.len_samples = dur_to_samples(ctx, *step, (uint64_t)dur);
@@ -448,11 +447,11 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
     memset(list, 0, sizeof(*list));
     *total = 0;
     if (!song || sample_rate == 0) {
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "null argument");
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "null argument");
         return false;
     }
     if (song->chip != BAX_CHIP_GAMEBOY) {
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "unsupported chip (renderer is Game Boy only)");
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "unsupported chip (renderer is Game Boy only)");
         return false;
     }
 
@@ -478,8 +477,8 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
         }
     }
     if (!ok) {
-        for (int c = 0; c < BAX_MAX_CHANNELS; c++) free(lists[c].items);
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "out of memory");
+        for (int c = 0; c < BAX_MAX_CHANNELS; c++) bax_free(lists[c].items);
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "out of memory: song exceeds device memory");
         return false;
     }
 
@@ -494,8 +493,8 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
         }
     }
     if (max_step == 0) {
-        for (int c = 0; c < BAX_MAX_CHANNELS; c++) free(lists[c].items);
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "song has no playable events");
+        for (int c = 0; c < BAX_MAX_CHANNELS; c++) bax_free(lists[c].items);
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "song has no playable events");
         return false;
     }
 
@@ -530,7 +529,7 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
             }
             if (inst->type == BAX_VOICE_NOISE && inst->length > 0) {
                 int l = inst->length > 63 ? 63 : inst->length;
-                uint32_t hw = (uint32_t)((uint64_t)(64 - l) * sample_rate / 256u);
+                uint32_t hw = (uint32_t)(((uint64_t)(64 - l) * sample_rate) >> 8); /* / 256 */
                 if (hw > len) {
                     len = hw;
                 }
@@ -564,9 +563,9 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
                         memcpy(tok, fx->raw_expr, tl);
                         tok[tl] = '\0';
                         if (errbuf && errbuf_len) {
-                            snprintf(errbuf, errbuf_len, "unsupported effect: %s", tok);
+                            bax_snprintf(errbuf, errbuf_len, "unsupported effect: %s", tok);
                         }
-                        for (int cc = 0; cc < BAX_MAX_CHANNELS; cc++) free(lists[cc].items);
+                        for (int cc = 0; cc < BAX_MAX_CHANNELS; cc++) bax_free(lists[cc].items);
                         gb_resolved_list_free(list);
                         return false;
                     }
@@ -578,11 +577,11 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
 
             if (list->count >= list->cap) {
                 size_t ncap = list->cap ? list->cap * 2 : 64;
-                gb_resolved_event_t *n = (gb_resolved_event_t *)realloc(list->items, ncap * sizeof(gb_resolved_event_t));
+                gb_resolved_event_t *n = (gb_resolved_event_t *)bax_realloc(list->items, ncap * sizeof(gb_resolved_event_t));
                 if (!n) {
-                    for (int cc = 0; cc < BAX_MAX_CHANNELS; cc++) free(lists[cc].items);
+                    for (int cc = 0; cc < BAX_MAX_CHANNELS; cc++) bax_free(lists[cc].items);
                     gb_resolved_list_free(list);
-                    if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "out of memory");
+                    if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "out of memory: song exceeds device memory");
                     return false;
                 }
                 list->items = n;
@@ -592,9 +591,15 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
         }
     }
 
-    for (int c = 0; c < BAX_MAX_CHANNELS; c++) free(lists[c].items);
+    for (int c = 0; c < BAX_MAX_CHANNELS; c++) bax_free(lists[c].items);
 
-    qsort(list->items, list->count, sizeof(gb_resolved_event_t), compare_resolved);
+    /* Stable: events were appended channel by channel in source order, so ties on
+     * (start, channel) keep their original index order on every platform. */
+    if (!bax_stable_sort(list->items, list->count, sizeof(gb_resolved_event_t), compare_resolved)) {
+        gb_resolved_list_free(list);
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "out of memory: song exceeds device memory");
+        return false;
+    }
 
     tag_portamento_links(list, song, sample_rate);
 
@@ -606,7 +611,7 @@ void gb_resolved_list_free(gb_resolved_list_t *list) {
     if (!list) {
         return;
     }
-    free(list->items);
+    bax_free(list->items);
     list->items = NULL;
     list->count = 0;
     list->cap = 0;
