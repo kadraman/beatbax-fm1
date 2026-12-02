@@ -36,7 +36,12 @@ Instruments configure channel parameters and envelopes.
 
 #### Pulse 1 & Pulse 2
 - `type`: `pulse1` or `pulse2`
-- `duty`: `12.5`, `25`, `50`, or `75` (pulse duty cycle percentage)
+- `duty`: `12.5`, `25`, `50`, or `75` (pulse duty cycle percentage). The model stores it as
+  an integer, `duty_x1000` (percent x 1000: `12500`, `25000`, `50000`, `75000`; `0` = unset)
+  so the engine needs no floating point. Parsing is exact decimal: no exponent notation, at
+  most nine fractional digits, rounded half up to the nearest 1/1000 percent. The canonical
+  writer prints whole percentages without a decimal point (`25`) and others with one decimal
+  place (`12.5`), matching the pre-feature-009 output byte for byte.
 - `env`: Hardware envelope:
   - Object notation: `{"level": 0..15, "direction": "up"|"down"|"flat", "period": 0..7}`
   - Compact notation: `<level>,<direction>[,<period>]` or `gb:<level>,<direction>[,<period>]`
@@ -189,6 +194,13 @@ When loading songs, the parser strictly refuses unsupported constructs with clea
 8. **Malformed Syntax:**
    - Syntax errors, unclosed strings, missing tokens
    - *Reason:* Syntax error with line/column indicator
+9. **Songs that do not fit device memory** (feature 009):
+   - The engine allocates only from a fixed pool on the device (see [engine.md](engine.md)).
+     When the pool is exhausted the load stops and nothing is allocated or kept.
+   - *Reason:* `"song exceeds device memory"` (parse, `BAX_ERR_OUT_OF_MEMORY`) or
+     `"out of memory: song exceeds device memory"` (compile)
+10. **More than 255 instruments or effects** (song blob indices are one byte):
+    - *Reason:* `"too many instruments for the song blob (<n>, limit 255)"` (or `effects`)
 
 ---
 

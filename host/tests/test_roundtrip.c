@@ -15,6 +15,8 @@
  */
 
 #include "song_model.h"
+#include "bax_rt.h"
+#include "song_io.h"
 #include "song_parse.h"
 #include "song_write.h"
 #include <assert.h>
@@ -80,8 +82,8 @@ static void test_fixture_roundtrip(const char *fixture_path, const char *out_pat
 
     bax_song_free(&song1);
     bax_song_free(&song2);
-    free(out_str1);
-    free(out_str2);
+    bax_free(out_str1);
+    bax_free(out_str2);
 }
 
 static void test_unsupported_refusals(void) {
@@ -351,8 +353,8 @@ static void test_metadata_escaping(void) {
 
     bax_song_free(&song);
     bax_song_free(&song2);
-    free(out1);
-    free(out2);
+    bax_free(out1);
+    bax_free(out2);
 
     printf("  PASS: metadata escaping round-trip\n");
 }
@@ -385,8 +387,8 @@ static void test_metadata_triple_quote_escape(void) {
 
     bax_song_free(&song);
     bax_song_free(&song2);
-    free(out1);
-    free(out2);
+    bax_free(out1);
+    bax_free(out2);
 
     printf("  PASS: metadata with newline and triple quotes\n");
 }

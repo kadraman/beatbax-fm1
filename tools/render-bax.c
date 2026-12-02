@@ -23,6 +23,8 @@
  */
 
 #include "gb_song_render.h"
+#include "bax_rt.h"
+#include "song_io.h"
 #include "song_parse.h"
 
 #include <errno.h>
@@ -125,13 +127,13 @@ int main(int argc, char **argv) {
 
     if (write_wav(argv[2], out, len, rate) != 0) {
         fprintf(stderr, "write error: %s\n", argv[2]);
-        free(out);
+        bax_free(out);
         bax_song_free(&song);
         return 1;
     }
 
     fprintf(stderr, "rendered %zu samples @ %u Hz -> %s\n", len, rate, argv[2]);
-    free(out);
+    bax_free(out);
     bax_song_free(&song);
     return 0;
 }

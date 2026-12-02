@@ -22,6 +22,8 @@
 #include "gb_embed.h"
 #include "gb_song_render.h"
 #include "gb_stream.h"
+#include "bax_rt.h"
+#include "song_io.h"
 #include "song_parse.h"
 
 #include <assert.h>
@@ -104,7 +106,7 @@ static void test_bit_identity_and_blocksize(const bax_song_t *song) {
     }
 
     gb_blob_free(&blob);
-    free(ref);
+    bax_free(ref);
 }
 
 static void test_stop_reset_replay(const bax_song_t *song) {
@@ -142,7 +144,7 @@ static void test_stop_reset_replay(const bax_song_t *song) {
 
     free(replay);
     gb_blob_free(&blob);
-    free(ref);
+    bax_free(ref);
 }
 
 static void test_pool_exhaustion(void) {

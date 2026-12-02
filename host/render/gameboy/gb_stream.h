@@ -122,6 +122,14 @@ typedef struct {
     uint8_t active_valid[GB_STREAM_MAX_ACTIVE];
     uint32_t active_start[GB_STREAM_MAX_ACTIVE];
     gb_channel_state_t chan;
+    /* Feature 005 (Mix screen): channels whose notes are rendered (bit n = channel n).
+     * gb_stream_init sets 0x0F, which is the offline-identical mix. The main loop may
+     * change it while playing (a single byte store). A masked channel's notes are
+     * dropped when they begin, and any of its notes already sounding are cut at the
+     * next block. The baked peak scale is unaffected, so un-muting returns the exact
+     * original mix. */
+    uint8_t chan_mask;
+    uint8_t active_chan[GB_STREAM_MAX_ACTIVE];
 } gb_stream_t;
 
 /* Validate a blob (magic/version/counts, and that no schedule point exceeds the
@@ -146,6 +154,15 @@ void gb_stream_stop(gb_stream_t *st);
  * are applied exactly as in the offline renderer.
  */
 void gb_stream_render_block(gb_stream_t *st, gb_sample_t *out, uint32_t nframes);
+
+/*
+ * Peak analysis (feature 009). Plays the whole blob through the same mixer as
+ * gb_stream_render_block with no scale or clamp and returns max |sample| of the
+ * unscaled mix. Uses O(1) memory (independent of song length). The blob must
+ * have passed gb_stream_validate(). Main loop only: never call it from the audio
+ * callback. See gb_peak.h for the Q15 scale derived from it.
+ */
+int64_t gb_stream_peak_abs(const gb_song_blob_t *blob);
 
 #ifdef __cplusplus
 }

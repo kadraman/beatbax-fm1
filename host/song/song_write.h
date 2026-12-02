@@ -32,14 +32,10 @@ bool bax_song_write(const bax_song_t *song, char *buf, size_t buf_size, size_t *
 
 /*
  * Serialize song into a newly allocated string buffer in canonical .bax format.
- * Caller must free(*out_str) when done.
+ * Caller must release *out_str with bax_free() (bax_rt.h) when done.
+ * File output (bax_song_write_file) lives in song_io.h (host only).
  */
 bool bax_song_write_alloc(const bax_song_t *song, char **out_str, size_t *out_len);
-
-/*
- * Serialize song and write directly to a file at path in canonical .bax format.
- */
-bool bax_song_write_file(const bax_song_t *song, const char *path);
 
 #ifdef __cplusplus
 }

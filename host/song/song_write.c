@@ -15,10 +15,9 @@
  */
 
 #include "song_write.h"
+#include "bax_libc.h"
+#include "bax_rt.h"
 #include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 
 typedef struct {
     char *buf;
@@ -33,11 +32,11 @@ static void w_printf(write_ctx_t *ctx, const char *fmt, ...) {
     va_start(args, fmt);
     int written = 0;
     if (ctx->buf && ctx->length < ctx->capacity) {
-        written = vsnprintf(ctx->buf + ctx->length, ctx->capacity - ctx->length, fmt, args);
+        written = bax_vsnprintf(ctx->buf + ctx->length, ctx->capacity - ctx->length, fmt, args);
     } else {
         /* Dry run to calculate size */
         char dummy[1];
-        written = vsnprintf(dummy, sizeof(dummy), fmt, args);
+        written = bax_vsnprintf(dummy, sizeof(dummy), fmt, args);
     }
     va_end(args);
 
@@ -96,11 +95,13 @@ static void write_instrument(write_ctx_t *ctx, const bax_instrument_t *inst) {
     w_printf(ctx, "inst %s type=%s", inst->name, voice_type_str(inst->type));
 
     if (inst->type == BAX_VOICE_PULSE1 || inst->type == BAX_VOICE_PULSE2) {
-        if (inst->duty > 0.0f) {
-            if (inst->duty == (float)((int)inst->duty)) {
-                w_printf(ctx, " duty=%d", (int)inst->duty);
+        if (inst->duty_x1000 > 0) {
+            if (inst->duty_x1000 % 1000 == 0) {
+                w_printf(ctx, " duty=%d", (int)(inst->duty_x1000 / 1000));
             } else {
-                w_printf(ctx, " duty=%.1f", inst->duty);
+                /* One decimal, rounded half up at the second decimal. */
+                int tenths = (int)((inst->duty_x1000 + 50) / 100);
+                w_printf(ctx, " duty=%d.%d", tenths / 10, tenths % 10);
             }
         }
         if (inst->env.present) {
@@ -494,7 +495,7 @@ bool bax_song_write_alloc(const bax_song_t *song, char **out_str, size_t *out_le
     write_internal(song, &measure_ctx);
 
     size_t needed = measure_ctx.length + 1;
-    char *buf = (char *)malloc(needed);
+    char *buf = (char *)bax_malloc(needed);
     if (!buf) return false;
 
     write_ctx_t write_ctx = { buf, needed, 0, false };
@@ -506,23 +507,6 @@ bool bax_song_write_alloc(const bax_song_t *song, char **out_str, size_t *out_le
         return true;
     }
 
-    free(buf);
+    bax_free(buf);
     return false;
-}
-
-bool bax_song_write_file(const bax_song_t *song, const char *path) {
-    if (!song || !path) return false;
-    char *str = NULL;
-    size_t len = 0;
-    if (!bax_song_write_alloc(song, &str, &len)) return false;
-
-    FILE *f = fopen(path, "wb");
-    if (!f) {
-        free(str);
-        return false;
-    }
-    size_t written = fwrite(str, 1, len, f);
-    int close_rc = fclose(f);
-    free(str);
-    return (written == len && close_rc == 0);
 }

@@ -23,6 +23,7 @@
 
 #include "gb_embed.h"
 #include "gb_stream.h"
+#include "song_io.h"
 #include "song_parse.h"
 
 #include <stdio.h>

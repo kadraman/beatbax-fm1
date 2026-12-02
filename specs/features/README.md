@@ -8,6 +8,7 @@ See [../README.md](../README.md) for process and [../STATUS.md](../STATUS.md) fo
 
 | Folder | Title | Issue |
 |--------|-------|-------|
+| [010-production-memory-budget](010-production-memory-budget/) | Production song-memory budget | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) |
 | [005-graphical-composer](005-graphical-composer/) | Graphical composer | [#5](https://github.com/kadraman/beatbax-fm1/issues/5) |
 | [006-store-usb-transfer](006-store-usb-transfer/) | Store and USB transfer | [#6](https://github.com/kadraman/beatbax-fm1/issues/6) |
 | [007-live-play-record](007-live-play-record/) | Live play and record | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) |

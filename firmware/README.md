@@ -36,6 +36,41 @@ consumes the blob directly. PLAY toggles transport (stops at end); MASTER sets l
 > budget is 1409 µs (48.6% of the 2901 µs deadline). The hardware checklist is signed off
 > in [`../docs/hardware/checklist-004.md`](../docs/hardware/checklist-004.md).
 
+## Feature 009 — on-device song engine
+
+The same C sources that parse, compile and write songs on the host
+([`host/song/`](../host/song/), [`host/render/gameboy/`](../host/render/gameboy/)) build
+for the device with `-DBAX_FREESTANDING`: the pi32 toolchain has no C library, so the
+engine uses its own allocator (`bax_rt`, a fixed pool) and libc subset (`bax_libc`), and
+[`app/compat/`](app/compat/) turns any stray `<stdio.h>`/`<stdlib.h>`/`<ctype.h>` include
+into an error. Engine code runs from flash (XIP); it reaches the SRAM renderer through
+`GB_FAR(...)` far calls and avoids 64-bit `/` and `%` (use `bax_udivmod64`).
+
+```bash
+make check-engine     # compile every engine source with pi32 clang; fails on warnings or
+                      # compiler-runtime helper references; prints code size and sizeof()s
+make build-selftest   # -> app/build/beatbax-fm1-009-selftest.bin
+```
+
+`app/engine_selftest.c` is a separate image (no audio) that parses an embedded song,
+writes canonical text, compiles the blob, refuses a song that cannot fit its 64 KB pool,
+repeats the run, and shows PASS/FAIL plus pool high-water and user-stack depth. PLAY
+re-runs it. Expected values are generated on the host by `tools/gen-selftest-data.py`
+into `app/engine_selftest_data.h`. See [`../docs/engine.md`](../docs/engine.md) and
+[`../docs/hardware/checklist-009.md`](../docs/hardware/checklist-009.md) — **shipped
+(feature 009 complete)**: self-test PASS on the FM-1.
+
+## Feature 005 — graphical composer
+
+`app/composer_app.c` is the hardware shell around the portable composer core in [`../host/composer/`](../host/composer/): it feeds buttons, encoders, note keys and the MASTER pot in as events, draws the screens through [`app/ui/gfx.c`](app/ui/gfx.c) (a dirty-run flush of a 24 x 20 character grid; no frame buffer), and compiles and streams the song with the feature 009 engine.
+
+```bash
+make build-composer   # -> app/build/beatbax-fm1-005-composer.bin
+BAX_POOL_BYTES=65536 sh app/build.sh composer   # change the engine pool (default 68 KiB)
+```
+
+The audio callback is the only writer of the stream and of the audition note; the main loop raises `rt_busy` (callback outputs silence) before it recompiles or frees the blob. A new song starts empty; loading and saving is feature 006. See [`../docs/hardware/checklist-005.md`](../docs/hardware/checklist-005.md) — **the hardware rows are unrun** and most buttons are unidentified.
+
 ## Prerequisites
 
 1. **Pinned HAL**

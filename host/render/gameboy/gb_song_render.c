@@ -24,16 +24,15 @@
 #include "gb_note_render.h"
 #include "gb_song_render.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include "bax_libc.h"
+#include "bax_rt.h"
 
 bool gb_song_render_mono_mask(const bax_song_t *song, uint32_t sample_rate,
                               uint32_t channel_mask,
                               gb_sample_t **out_mono, size_t *out_len,
                               char *errbuf, size_t errbuf_len) {
     if (!song || !out_mono || !out_len) {
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "null argument");
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "null argument");
         return false;
     }
 
@@ -53,19 +52,19 @@ bool gb_song_render_mono_mask(const bax_song_t *song, uint32_t sample_rate,
         }
     }
 
-    int32_t *mix = (int32_t *)calloc(total, sizeof(int32_t));
+    int32_t *mix = (int32_t *)bax_calloc(total, sizeof(int32_t));
     if (!mix) {
         gb_resolved_list_free(&list);
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "out of memory");
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "out of memory: song exceeds device memory");
         return false;
     }
     uint32_t max_tail = gb_ms_to_samples(GB_WAVE_TAIL_MS, sample_rate);
     uint32_t scratch_len = max_len + max_tail;
-    gb_sample_t *scratch = scratch_len > 0 ? (gb_sample_t *)malloc((size_t)scratch_len * sizeof(gb_sample_t)) : NULL;
+    gb_sample_t *scratch = scratch_len > 0 ? (gb_sample_t *)bax_malloc((size_t)scratch_len * sizeof(gb_sample_t)) : NULL;
     if (scratch_len > 0 && !scratch) {
-        free(mix);
+        bax_free(mix);
         gb_resolved_list_free(&list);
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "out of memory");
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "out of memory: song exceeds device memory");
         return false;
     }
 
@@ -87,7 +86,7 @@ bool gb_song_render_mono_mask(const bax_song_t *song, uint32_t sample_rate,
         }
     }
 
-    free(scratch);
+    bax_free(scratch);
     gb_resolved_list_free(&list);
 
     /* Find the complete mix's peak before any 16-bit conversion, then apply the
@@ -105,10 +104,10 @@ bool gb_song_render_mono_mask(const bax_song_t *song, uint32_t sample_rate,
         scale = (int32_t)(((uint64_t)31130u << 15) / (uint64_t)peak);
     }
 
-    gb_sample_t *out = (gb_sample_t *)malloc((size_t)total * sizeof(gb_sample_t));
+    gb_sample_t *out = (gb_sample_t *)bax_malloc((size_t)total * sizeof(gb_sample_t));
     if (!out) {
-        free(mix);
-        if (errbuf && errbuf_len) snprintf(errbuf, errbuf_len, "out of memory");
+        bax_free(mix);
+        if (errbuf && errbuf_len) bax_snprintf(errbuf, errbuf_len, "out of memory: song exceeds device memory");
         return false;
     }
     for (size_t s = 0; s < total; s++) {
@@ -123,7 +122,7 @@ bool gb_song_render_mono_mask(const bax_song_t *song, uint32_t sample_rate,
         }
         out[s] = (gb_sample_t)v;
     }
-    free(mix);
+    bax_free(mix);
 
     *out_mono = out;
     *out_len = total;
@@ -151,16 +150,16 @@ int32_t gb_song_peak_scale_q15(const bax_song_t *song, uint32_t sample_rate) {
         }
     }
 
-    int32_t *mix = (int32_t *)calloc(total, sizeof(int32_t));
+    int32_t *mix = (int32_t *)bax_calloc(total, sizeof(int32_t));
     if (!mix) {
         gb_resolved_list_free(&list);
         return 0;
     }
     uint32_t max_tail = gb_ms_to_samples(GB_WAVE_TAIL_MS, sample_rate);
     uint32_t scratch_len = max_len + max_tail;
-    gb_sample_t *scratch = scratch_len > 0 ? (gb_sample_t *)malloc((size_t)scratch_len * sizeof(gb_sample_t)) : NULL;
+    gb_sample_t *scratch = scratch_len > 0 ? (gb_sample_t *)bax_malloc((size_t)scratch_len * sizeof(gb_sample_t)) : NULL;
     if (scratch_len > 0 && !scratch) {
-        free(mix);
+        bax_free(mix);
         gb_resolved_list_free(&list);
         return 0;
     }
@@ -178,7 +177,7 @@ int32_t gb_song_peak_scale_q15(const bax_song_t *song, uint32_t sample_rate) {
             mix[ev->start + s] += scratch[s];
         }
     }
-    free(scratch);
+    bax_free(scratch);
     gb_resolved_list_free(&list);
 
     int64_t peak = 0;
@@ -189,7 +188,7 @@ int32_t gb_song_peak_scale_q15(const bax_song_t *song, uint32_t sample_rate) {
             peak = a;
         }
     }
-    free(mix);
+    bax_free(mix);
 
     if (peak > 31130) {
         return (int32_t)(((uint64_t)31130u << 15) / (uint64_t)peak);

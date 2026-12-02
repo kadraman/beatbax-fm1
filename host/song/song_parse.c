@@ -15,21 +15,19 @@
  */
 
 #include "song_parse.h"
-#include <ctype.h>
+#include "bax_libc.h"
+#include "bax_rt.h"
 #include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 
-static char *bax_strdup(const char *s) {
-    if (!s) return NULL;
-    size_t len = strlen(s) + 1;
-    char *copy = (char *)malloc(len);
-    if (copy) {
-        memcpy(copy, s, len);
-    }
-    return copy;
-}
+/* Allocation failure while parsing: refuse (the song does not fit in memory)
+ * rather than continue with a half-built model. */
+#define PARSE_OOM()                                                                          \
+    do {                                                                                     \
+        bax_error_set(out_err, BAX_ERR_OUT_OF_MEMORY, line_start, col_start, "alloc",        \
+                      "song exceeds device memory");                                         \
+        bax_song_free(out_song);                                                             \
+        return false;                                                                        \
+    } while (0)
 
 void bax_error_init(bax_error_t *err) {
     if (!err) return;
@@ -55,7 +53,7 @@ void bax_error_set(bax_error_t *err, bax_error_code_t code, int line, int col,
     if (fmt) {
         va_list args;
         va_start(args, fmt);
-        vsnprintf(err->message, sizeof(err->message), fmt, args);
+        bax_vsnprintf(err->message, sizeof(err->message), fmt, args);
         va_end(args);
     } else {
         err->message[0] = '\0';
@@ -163,7 +161,7 @@ static char *capture_rhs(parser_ctx_t *ctx) {
     while (end < ctx->len && ctx->src[end] != '\n' && ctx->src[end] != '#') end++;
     while (end > start && (ctx->src[end - 1] == ' ' || ctx->src[end - 1] == '\t' || ctx->src[end - 1] == '\r')) end--;
 
-    char *out = (char *)malloc(end - start + 1);
+    char *out = (char *)bax_malloc(end - start + 1);
     if (!out) return NULL;
     size_t o = 0;
     bool in_ws = false;
@@ -181,15 +179,17 @@ static char *capture_rhs(parser_ctx_t *ctx) {
     return out;
 }
 
-static void section_add_part(bax_section_t *sec, const char *role, const char *pattern) {
-    if (sec->part_count >= BAX_MAX_CHANNELS) return;
+/* Returns false only on allocation failure. */
+static bool section_add_part(bax_section_t *sec, const char *role, const char *pattern) {
+    if (sec->part_count >= BAX_MAX_CHANNELS) return true;
     bax_section_part_t *part = &sec->parts[sec->part_count++];
     strncpy(part->part_name, role, sizeof(part->part_name) - 1);
-    part->patterns = (char **)malloc(sizeof(char *));
-    if (!part->patterns) return;
+    part->patterns = (char **)bax_malloc(sizeof(char *));
+    if (!part->patterns) return false;
     part->patterns[0] = bax_strdup(pattern);
     part->pattern_count = 1;
     part->pattern_capacity = 1;
+    return part->patterns[0] != NULL;
 }
 
 static bool read_string_literal(parser_ctx_t *ctx, char *buf, size_t buf_size) {
@@ -327,7 +327,7 @@ static array_result_t parse_wave_array(const char *str, bax_gb_wave_t *wave) {
 static void parse_json_object(const char *str, const char *key, char *out_val, size_t out_size) {
     out_val[0] = '\0';
     char search[64];
-    snprintf(search, sizeof(search), "\"%s\"", key);
+    bax_snprintf(search, sizeof(search), "\"%s\"", key);
     const char *p = strstr(str, search);
     if (!p) return;
     p += strlen(search);
@@ -390,7 +390,8 @@ static opt_result_t parse_instrument_option(bax_instrument_t *inst, const char *
         else if (strcmp(val, "noise") == 0) inst->type = BAX_VOICE_NOISE;
         else return OPT_UNSUPPORTED;
     } else if (strncmp(opt, "duty=", 5) == 0) {
-        inst->duty = (float)atof(opt + 5);
+        /* Percent, stored x1000 and rounded half up at the fourth decimal. */
+        inst->duty_x1000 = (int32_t)bax_decimal_scaled(opt + 5, 1000, true);
     } else if (strncmp(opt, "env=", 4) == 0) {
         const char *val = opt + 4;
         inst->env.present = true;
@@ -813,6 +814,7 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
             char inst_name[BAX_MAX_NAME_LEN];
             read_ident(&ctx, inst_name, sizeof(inst_name));
             bax_instrument_t *inst = bax_song_add_instrument(out_song, inst_name, BAX_VOICE_UNKNOWN);
+            if (!inst) PARSE_OOM();
 
             /* Parse key=val options on the line (or continuation lines) */
             while (ctx.pos < ctx.len) {
@@ -907,6 +909,7 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
             eff_expr[ei] = '\0';
 
             bax_effect_t *eff = bax_song_add_effect(out_song, eff_name, BAX_EFFECT_OTHER);
+            if (!eff) PARSE_OOM();
             strncpy(eff->raw_expr, eff_expr, sizeof(eff->raw_expr) - 1);
             parse_effect_expr(eff_expr, eff);
         } else if (strcmp(keyword, "subpat") == 0) {
@@ -916,6 +919,7 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
             if (peek_char(&ctx) == '=') next_char(&ctx);
 
             bax_subpat_t *sub = bax_song_add_subpat(out_song, sub_name);
+            if (!sub) PARSE_OOM();
 
             /* Read lines until next top-level keyword */
             while (ctx.pos < ctx.len) {
@@ -958,8 +962,8 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
 
                 if (sub->step_count >= sub->step_capacity) {
                     size_t new_cap = sub->step_capacity == 0 ? 8 : sub->step_capacity * 2;
-                    bax_subpat_step_t *new_steps = (bax_subpat_step_t *)realloc(sub->steps, new_cap * sizeof(bax_subpat_step_t));
-                    if (!new_steps) break;
+                    bax_subpat_step_t *new_steps = (bax_subpat_step_t *)bax_realloc(sub->steps, new_cap * sizeof(bax_subpat_step_t));
+                    if (!new_steps) PARSE_OOM();
                     sub->steps = new_steps;
                     sub->step_capacity = new_cap;
                 }
@@ -972,7 +976,9 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
             if (peek_char(&ctx) == '=') next_char(&ctx);
 
             bax_pattern_t *pat = bax_song_add_pattern(out_song, pat_name);
+            if (!pat) PARSE_OOM();
             pat->rhs = capture_rhs(&ctx);
+            if (!pat->rhs) PARSE_OOM();
 
             /* Read tokens until newline */
             while (ctx.pos < ctx.len && peek_char(&ctx) != '\n') {
@@ -1001,8 +1007,8 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
                     read_ident(&ctx, inst_tok, sizeof(inst_tok));
                     if (pat->token_count >= pat->token_capacity) {
                         size_t new_cap = pat->token_capacity == 0 ? 16 : pat->token_capacity * 2;
-                        bax_pat_token_t *narr = (bax_pat_token_t *)realloc(pat->tokens, new_cap * sizeof(bax_pat_token_t));
-                        if (!narr) break;
+                        bax_pat_token_t *narr = (bax_pat_token_t *)bax_realloc(pat->tokens, new_cap * sizeof(bax_pat_token_t));
+                        if (!narr) PARSE_OOM();
                         pat->tokens = narr;
                         pat->token_capacity = new_cap;
                     }
@@ -1022,8 +1028,8 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
 
                 if (pat->token_count >= pat->token_capacity) {
                     size_t new_cap = pat->token_capacity == 0 ? 16 : pat->token_capacity * 2;
-                    bax_pat_token_t *narr = (bax_pat_token_t *)realloc(pat->tokens, new_cap * sizeof(bax_pat_token_t));
-                    if (!narr) break;
+                    bax_pat_token_t *narr = (bax_pat_token_t *)bax_realloc(pat->tokens, new_cap * sizeof(bax_pat_token_t));
+                    if (!narr) PARSE_OOM();
                     pat->tokens = narr;
                     pat->token_capacity = new_cap;
                 }
@@ -1038,6 +1044,7 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
             if (peek_char(&ctx) == '=') next_char(&ctx);
 
             bax_sequence_t *seq = bax_song_add_sequence(out_song, seq_name);
+            if (!seq) PARSE_OOM();
 
             /* Read pattern references until newline */
             while (ctx.pos < ctx.len && peek_char(&ctx) != '\n') {
@@ -1072,8 +1079,8 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
 
                 if (seq->item_count >= seq->item_capacity) {
                     size_t new_cap = seq->item_capacity == 0 ? 8 : seq->item_capacity * 2;
-                    bax_seq_item_t *narr = (bax_seq_item_t *)realloc(seq->items, new_cap * sizeof(bax_seq_item_t));
-                    if (!narr) break;
+                    bax_seq_item_t *narr = (bax_seq_item_t *)bax_realloc(seq->items, new_cap * sizeof(bax_seq_item_t));
+                    if (!narr) PARSE_OOM();
                     seq->items = narr;
                     seq->item_capacity = new_cap;
                 }
@@ -1108,10 +1115,13 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
                     return false;
                 }
                 bax_section_t *sec = bax_song_add_section(out_song, sec_name);
-                section_add_part(sec, "mel", lanes[0]);
-                section_add_part(sec, "harm", lanes[1]);
-                section_add_part(sec, "bass", lanes[2]);
-                section_add_part(sec, "perc", lanes[3]);
+                if (!sec) PARSE_OOM();
+                if (!section_add_part(sec, "mel", lanes[0]) ||
+                    !section_add_part(sec, "harm", lanes[1]) ||
+                    !section_add_part(sec, "bass", lanes[2]) ||
+                    !section_add_part(sec, "perc", lanes[3])) {
+                    PARSE_OOM();
+                }
                 /* Consume the rest of the line. */
                 while (ctx.pos < ctx.len && peek_char(&ctx) != '\n') next_char(&ctx);
                 continue;
@@ -1121,6 +1131,7 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
             if (peek_char(&ctx) == '{') next_char(&ctx);
 
             bax_section_t *sec = bax_song_add_section(out_song, sec_name);
+            if (!sec) PARSE_OOM();
 
             while (ctx.pos < ctx.len) {
                 skip_whitespace_and_comments(&ctx);
@@ -1157,12 +1168,14 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
 
                         if (part->pattern_count >= part->pattern_capacity) {
                             size_t new_cap = part->pattern_capacity == 0 ? 8 : part->pattern_capacity * 2;
-                            char **narr = (char **)realloc(part->patterns, new_cap * sizeof(char *));
-                            if (!narr) break;
+                            char **narr = (char **)bax_realloc(part->patterns, new_cap * sizeof(char *));
+                            if (!narr) PARSE_OOM();
                             part->patterns = narr;
                             part->pattern_capacity = new_cap;
                         }
-                        part->patterns[part->pattern_count++] = bax_strdup(pat_tok);
+                        part->patterns[part->pattern_count] = bax_strdup(pat_tok);
+                        if (!part->patterns[part->pattern_count]) PARSE_OOM();
+                        part->pattern_count++;
                     }
                 }
             }
@@ -1173,6 +1186,7 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
             if (peek_char(&ctx) == '=') next_char(&ctx);
 
             bax_form_t *frm = bax_song_add_form(out_song, form_name);
+            if (!frm) PARSE_OOM();
             while (ctx.pos < ctx.len && peek_char(&ctx) != '\n') {
                 skip_whitespace_inline(&ctx);
                 if (peek_char(&ctx) == '\n' || peek_char(&ctx) == '\0') break;
@@ -1190,12 +1204,14 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
 
                 if (frm->section_count >= frm->section_capacity) {
                     size_t new_cap = frm->section_capacity == 0 ? 4 : frm->section_capacity * 2;
-                    char **narr = (char **)realloc(frm->section_names, new_cap * sizeof(char *));
-                    if (!narr) break;
+                    char **narr = (char **)bax_realloc(frm->section_names, new_cap * sizeof(char *));
+                    if (!narr) PARSE_OOM();
                     frm->section_names = narr;
                     frm->section_capacity = new_cap;
                 }
-                frm->section_names[frm->section_count++] = bax_strdup(sname);
+                frm->section_names[frm->section_count] = bax_strdup(sname);
+                if (!frm->section_names[frm->section_count]) PARSE_OOM();
+                frm->section_count++;
             }
         } else if (strcmp(keyword, "channel") == 0) {
             skip_whitespace_inline(&ctx);
@@ -1293,12 +1309,14 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
                             }
                             if (ch->ref_count >= ch->ref_capacity) {
                                 size_t new_cap = ch->ref_capacity == 0 ? 4 : ch->ref_capacity * 2;
-                                char **narr = (char **)realloc(ch->ref_names, new_cap * sizeof(char *));
-                                if (!narr) break;
+                                char **narr = (char **)bax_realloc(ch->ref_names, new_cap * sizeof(char *));
+                                if (!narr) PARSE_OOM();
                                 ch->ref_names = narr;
                                 ch->ref_capacity = new_cap;
                             }
-                            ch->ref_names[ch->ref_count++] = bax_strdup(rname);
+                            ch->ref_names[ch->ref_count] = bax_strdup(rname);
+                            if (!ch->ref_names[ch->ref_count]) PARSE_OOM();
+                            ch->ref_count++;
                         }
                     } else if (strcmp(tok, "role") == 0) {
                         read_ident(&ctx, ch->role, sizeof(ch->role));
@@ -1364,55 +1382,13 @@ bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_erro
         return false;
     }
 
+    bax_mem_clear_failed();
     register_inline_effects(out_song);
+    if (bax_mem_failed()) {
+        bax_error_set(out_err, BAX_ERR_OUT_OF_MEMORY, 0, 0, "alloc", "song exceeds device memory");
+        bax_song_free(out_song);
+        return false;
+    }
 
     return true;
-}
-
-bool bax_song_parse_file(const char *path, bax_song_t *out_song, bax_error_t *out_err) {
-    if (!path || !out_song) {
-        bax_error_set(out_err, BAX_ERR_IO, 0, 0, "file", "invalid parameters");
-        return false;
-    }
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        bax_error_set(out_err, BAX_ERR_IO, 0, 0, "file", "failed to open file '%s'", path);
-        return false;
-    }
-
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-
-    if (sz < 0) {
-        fclose(f);
-        bax_error_set(out_err, BAX_ERR_IO, 0, 0, "file", "failed to determine file size '%s'", path);
-        return false;
-    }
-    if (sz == 0) {
-        fclose(f);
-        bax_error_set(out_err, BAX_ERR_EMPTY_FILE, 1, 1, "song", "empty file '%s'", path);
-        return false;
-    }
-
-    char *buf = (char *)malloc(sz + 1);
-    if (!buf) {
-        fclose(f);
-        bax_error_set(out_err, BAX_ERR_OUT_OF_MEMORY, 0, 0, "alloc", "out of memory reading '%s'", path);
-        return false;
-    }
-
-    size_t rd = fread(buf, 1, sz, f);
-    int read_err = ferror(f);
-    fclose(f);
-    if (read_err || rd != (size_t)sz) {
-        free(buf);
-        bax_error_set(out_err, BAX_ERR_IO, 0, 0, "file", "incomplete or failed read of '%s'", path);
-        return false;
-    }
-    buf[rd] = '\0';
-
-    bool ok = bax_song_parse(buf, rd, out_song, out_err);
-    free(buf);
-    return ok;
 }

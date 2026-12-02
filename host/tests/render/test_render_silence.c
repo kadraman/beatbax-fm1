@@ -23,6 +23,7 @@
  */
 
 #include "gb_render.h"
+#include "song_io.h"
 #include "song_parse.h"
 
 #include <assert.h>

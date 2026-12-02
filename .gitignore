@@ -51,3 +51,12 @@ venv/
 # Test / coverage
 coverage/
 *.lcov
+
+# Feature 009 engine test binaries
+host/tests/engine/test_rt
+host/tests/engine/test_libc
+host/tests/engine/test_oom
+host/tests/engine/test_peak
+host/tests/engine/engine_dump
+tools/engine-mem
+.shim-tmp/

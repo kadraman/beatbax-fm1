@@ -53,8 +53,7 @@ void bax_error_set(bax_error_t *err, bax_error_code_t code, int line, int col,
 /* Parse .bax text buffer into a structured song model */
 bool bax_song_parse(const char *text, size_t len, bax_song_t *out_song, bax_error_t *out_err);
 
-/* Parse .bax file from path into a structured song model */
-bool bax_song_parse_file(const char *path, bax_song_t *out_song, bax_error_t *out_err);
+/* File-based parsing lives in song_io.h (host only). */
 
 #ifdef __cplusplus
 }

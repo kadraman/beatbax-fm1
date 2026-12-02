@@ -56,6 +56,22 @@ typedef int16_t gb_q15_t;
 #define GB_RAMFN
 #endif
 
+/*
+ * GB_FAR(fn)(args): call a GB_RAMFN function from code that stays in flash (XIP).
+ * On the pi32 firmware a direct call cannot span the XIP<->SRAM gap, so such
+ * calls go through a volatile function pointer (same mechanism as the BSP's
+ * FL_FAR). The firmware build defines GB_FAR_CALLS; on the host it is a plain call.
+ */
+#ifdef GB_FAR_CALLS
+static inline void *gb_far_ptr(void *p) {
+    void *volatile q = p;
+    return q;
+}
+#define GB_FAR(fn) ((__typeof__(&fn))gb_far_ptr((void *)&fn))
+#else
+#define GB_FAR(fn) (fn)
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

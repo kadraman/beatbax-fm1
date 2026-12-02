@@ -8,7 +8,7 @@ Facts this project depends on. Cite community measurements (Sidou hardware notes
 - Use a **pinned Felucca** commit as the device HAL for panel, LCD, USB, and audio. Record the pin in feature 001 and in release notes.
 - Treat the display as a **240×240** SPI LCD (ST7789-class). A full RGB565 frame is about **115 KB**; draw dirty regions.
 - Drive audio through the device codec at **44117.6 Hz** (24 MHz / 544), matching Felucca-based firmwares.
-- Scan the full Felucca panel map: **27 note keys**, labeled buttons, **four encoders (K1–K4)**, and **MASTER** on the ADC.
+- Scan the full Felucca panel map: **27 note keys**, labeled buttons (14 ids), **seven encoders** (K1–K4 are four of them; see "Measured facts"), and **MASTER** on the ADC.
 - Document **OCT- held at power-on** rescue and a path back to stock firmware before shipping any flashing release.
 - Keep hot audio code in **SRAM** (`.ram_text` / equivalent). Calls between XIP flash and SRAM MUST use the platform’s far-call pattern where required.
 - Preserve the bootloader when updating; prefer app/package update flows Felucca documents. Do not publish stock images or private flash dumps.
@@ -31,6 +31,31 @@ Facts this project depends on. Cite community measurements (Sidou hardware notes
 1. Hold **OCT-** alone while powering on to enter USB rescue / updater mode.
 2. Install a known-good package (BeatBax FM-1 or stock) with the documented installer.
 3. Switching firmwares does **not** migrate song/project formats from other firmwares; users MUST back up first.
+
+## Measured facts (pinned Felucca BSP, verified 2026-11-29)
+
+Read from `firmware/app/app.ld` and `firmware/third_party/felucca-bsp/boards/fm1/fm1_input.h`.
+
+**Memory (SRAM at `0x01C00000`, 512 KB on-chip):**
+
+| Region | Address | Size | Use today |
+|--------|---------|------|-----------|
+| `RAMTEXT` | `0x01C00000` | 24 KB (`0x6000`) | `.ram_text` hot audio code |
+| `RAM` | `0x01C08000` | **96 KB** | `.data` + `.bss` (linker-allocated limit, not the hardware limit) |
+| user stack / guards | `0x01C74000`..`0x01C7C000` | 32 KB | stacks and guard words |
+| `NOINIT` | `0x01C7C000` | `0x3D50` | crash record, boot guard |
+| boot info / mailbox / vectors | `0x01C7FD50`..`0x01C7FFFF` | — | write-protected by `fm1_guard_lock_top()` |
+
+The earlier "96 KB SRAM" figure is the **linker allocation** for `.data`/`.bss`. The
+hardware has about 512 KB. The span `0x01C20000`..`0x01C74000` (about 336 KB) is not
+used by `app.ld` today, but is **not validated** as free for the app: extending `RAM`
+beyond 96 KB requires a spec decision and a hardware test (feature 009).
+
+**Controls reported by Felucca's `fm1_input.h`:** 14 buttons (ids 0..13), 27 note keys
+(ids 14..40), **7 encoders** (`FM1_NENC = 7`), and MASTER on the ADC. Only these button
+ids are identified in this repo: OCT- = 0, OCT+ = 1, PLAY = 12. The spec's four
+parameter knobs (K1-K4) are four of the seven encoders; the mapping of K1-K4 to encoder
+ids, and a job for the other three encoders, are not yet specified (see feature 005).
 
 ## Open / deferred
 
