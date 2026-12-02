@@ -1,0 +1,1993 @@
+/*
+ * Copyright 2026 BeatBax FM-1 Contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * Feature 005 composer core tests (decision D6): step math, navigation, the
+ * control table, every model edit operation with canonical round-trips, the
+ * controller driven by raw input events, and edits applied to every fixture.
+ *
+ *   test_composer [--out DIR] [fixture.bax ...]
+ *
+ * With --out the binary also writes the songs it built to DIR so
+ * tools/test-composer.py can verify them with the BeatBax CLI oracle.
+ */
+
+#include "bax_rt.h"
+#include "composer.h"
+#include "controls.h"
+#include "edit.h"
+#include "gb_embed.h"
+#include "glyphs.h"
+#include "grid.h"
+#include "nav.h"
+#include "screens.h"
+#include "song_parse.h"
+#include "song_write.h"
+#include "steps.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int g_fail;
+static int g_checks;
+static const char *g_out_dir;
+
+#define CHECK(cond) \
+    do { \
+        g_checks++; \
+        if (!(cond)) { \
+            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            g_fail++; \
+        } \
+    } while (0)
+
+#define CHECK_ST(expr, want) \
+    do { \
+        edit_status_t st_ = (expr); \
+        g_checks++; \
+        if (st_ != (want)) { \
+            printf("FAIL %s:%d: %s = %d (%s), want %d\n", __FILE__, __LINE__, #expr, (int)st_, \
+                   edit_status_text(st_), (int)(want)); \
+            g_fail++; \
+        } \
+    } while (0)
+
+/* ------------------------------------------------------------------------ */
+/* Helpers                                                                   */
+/* ------------------------------------------------------------------------ */
+
+static char *write_text(const bax_song_t *song) {
+    char *out = NULL;
+    size_t len = 0;
+    if (!bax_song_write_alloc(song, &out, &len)) return NULL;
+    return out;
+}
+
+/* write -> parse -> write must be byte-identical. */
+static int idempotent(const bax_song_t *song, const char *what) {
+    char *a = write_text(song);
+    if (!a) {
+        printf("FAIL idempotent(%s): write failed\n", what);
+        g_fail++;
+        return 0;
+    }
+    bax_song_t re;
+    bax_error_t err;
+    int ok = 0;
+    if (!bax_song_parse(a, strlen(a), &re, &err)) {
+        printf("FAIL idempotent(%s): re-parse failed: %s\n--- text ---\n%s", what, err.message, a);
+        g_fail++;
+    } else {
+        char *b = write_text(&re);
+        if (!b || strcmp(a, b) != 0) {
+            printf("FAIL idempotent(%s): second write differs\n--- first ---\n%s--- second ---\n%s", what, a,
+                   b ? b : "(null)");
+            g_fail++;
+        } else {
+            ok = 1;
+        }
+        bax_free(b);
+        bax_song_free(&re);
+    }
+    g_checks++;
+    bax_free(a);
+    return ok;
+}
+
+static int contains(const char *text, const char *needle) {
+    return text && strstr(text, needle) != NULL;
+}
+
+static int song_contains(const bax_song_t *song, const char *needle) {
+    char *t = write_text(song);
+    int r = contains(t, needle);
+    if (!r) printf("  (missing \"%s\" in:\n%s)\n", needle, t ? t : "(null)");
+    bax_free(t);
+    return r;
+}
+
+static int song_lacks(const bax_song_t *song, const char *needle) {
+    char *t = write_text(song);
+    int r = !contains(t, needle);
+    if (!r) printf("  (unexpected \"%s\" in:\n%s)\n", needle, t ? t : "(null)");
+    bax_free(t);
+    return r;
+}
+
+static void dump_song(const bax_song_t *song, const char *name) {
+    if (!g_out_dir) return;
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s.bax", g_out_dir, name);
+    char *t = write_text(song);
+    FILE *fp = fopen(path, "wb");
+    if (fp && t) {
+        fwrite(t, 1, strlen(t), fp);
+    } else {
+        printf("FAIL: cannot write %s (%s)\n", path, fp ? "writer failed" : "cannot open file");
+        g_fail++;
+    }
+    if (fp) fclose(fp);
+    bax_free(t);
+}
+
+static int parse_text(const char *text, bax_song_t *song) {
+    bax_error_t err;
+    if (!bax_song_parse(text, strlen(text), song, &err)) {
+        printf("FAIL: parse failed: %s\n", err.message);
+        g_fail++;
+        return 0;
+    }
+    return 1;
+}
+
+static const bax_pat_token_t *tok(const bax_song_t *s, size_t pat, size_t i) {
+    return &s->patterns[pat].tokens[i];
+}
+
+static size_t total_steps(const bax_song_t *s, size_t pat) {
+    return steps_pattern_length(&s->patterns[pat]);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Steps                                                                     */
+/* ------------------------------------------------------------------------ */
+
+static void test_steps(void) {
+    char name[8];
+    steps_midi_name(60, name);
+    CHECK(strcmp(name, "C4") == 0);
+    steps_midi_name(61, name);
+    CHECK(strcmp(name, "C#4") == 0);
+    steps_midi_name(53, name);
+    CHECK(strcmp(name, "F3") == 0);
+    steps_midi_name(119, name);
+    CHECK(strcmp(name, "B8") == 0);
+    steps_midi_name(12, name);
+    CHECK(strcmp(name, "C0") == 0);
+    steps_midi_name(5, name); /* clamps */
+    CHECK(strcmp(name, "C0") == 0);
+
+    int midi = 0;
+    CHECK(steps_parse_note("C4", &midi) && midi == 60);
+    CHECK(steps_parse_note("Eb5", &midi) && midi == 75);
+    CHECK(steps_parse_note("B#3", &midi) && midi == 60);
+    CHECK(steps_parse_note("A#7", &midi) && midi == 106);
+    CHECK(!steps_parse_note("H4", &midi));
+    CHECK(!steps_parse_note("C", &midi));
+    CHECK(!steps_parse_note("C4x", &midi));
+    CHECK(!steps_parse_note("C4*2", &midi));
+    CHECK(!steps_parse_note("", &midi));
+    CHECK(steps_midi_from(0, 4) == 60 && steps_midi_from(-1, 4) == -1);
+
+    CHECK(steps_key_midi(0, 0) == 53);
+    CHECK(steps_key_midi(26, 0) == 79);
+    CHECK(steps_key_midi(0, 1) == 65);
+    CHECK(steps_key_midi(0, -3) == 17);
+    CHECK(steps_key_midi(26, 9) == STEPS_MIDI_MAX);
+
+    CHECK(steps_page_count(0) == 1 && steps_page_count(16) == 1 && steps_page_count(17) == 2);
+    CHECK(steps_page_of(15) == 0 && steps_page_of(16) == 1 && steps_page_first(2) == 32);
+
+    bax_song_t s;
+    CHECK(parse_text("chip gameboy\nbpm 120\npat p = C4:3 . - inst bass E4 vol:7 hat .\n", &s));
+    const bax_pattern_t *pat = &s.patterns[0];
+    CHECK(steps_pattern_length(pat) == 8);
+    step_cell_t cells[16];
+    memset(cells, 0xAA, sizeof(cells));
+    CHECK(steps_layout(pat, cells, 16) == 8);
+    CHECK(cells[0].kind == STEP_NOTE && cells[0].midi == 60 && cells[0].span == 3);
+    CHECK(cells[1].kind == STEP_CONT && cells[2].kind == STEP_CONT && cells[2].midi == 60);
+    CHECK(cells[3].kind == STEP_REST && cells[4].kind == STEP_HOLD);
+    CHECK(cells[5].kind == STEP_NOTE && cells[5].midi == 64 && (cells[5].flags & STEP_F_INST));
+    CHECK(cells[6].kind == STEP_HIT && (cells[6].flags & STEP_F_VOL));
+    CHECK(cells[7].kind == STEP_REST && cells[7].flags == 0);
+    /* Range fetch: page-style window starting inside the pattern. */
+    step_cell_t win[4];
+    CHECK(steps_layout_range(pat, 4, win, 4) == 8);
+    CHECK(win[0].kind == STEP_HOLD && win[1].kind == STEP_NOTE);
+    bax_song_free(&s);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Navigation                                                                */
+/* ------------------------------------------------------------------------ */
+
+static void test_nav(void) {
+    nav_t n;
+    nav_init(&n);
+    CHECK(nav_page(&n) == PG_SONG);
+    static const page_t order[5] = { PG_PATTERN, PG_CHAIN, PG_INSTRUMENT, PG_MIX, PG_SONG };
+    for (int i = 0; i < 5; i++) {
+        nav_seq(&n);
+        CHECK(nav_page(&n) == order[i]);
+    }
+    /* Detail pages stack on a screen; HOME backs out one level at a time. */
+    nav_goto(&n, SCREEN_INSTRUMENT);
+    nav_open(&n, PG_ENV);
+    CHECK(nav_page(&n) == PG_ENV);
+    nav_open(&n, PG_PATTERN); /* a main page is not a detail page: ignored */
+    CHECK(nav_page(&n) == PG_ENV);
+    CHECK(nav_back(&n) == NAV_RESULT_BACKED && nav_page(&n) == PG_INSTRUMENT);
+    CHECK(nav_back(&n) == NAV_RESULT_BACKED && nav_page(&n) == PG_SONG);
+    CHECK(nav_back(&n) == NAV_RESULT_AT_HOME && nav_page(&n) == PG_SONG);
+    /* SEQ closes a detail page. */
+    nav_goto(&n, SCREEN_PATTERN);
+    nav_open(&n, PG_FX);
+    nav_seq(&n);
+    CHECK(nav_page(&n) == PG_CHAIN);
+
+    /* HOME: short press backs out, long hold shows help and does not. */
+    nav_goto(&n, SCREEN_MIX);
+    nav_home_press(&n, 1000);
+    CHECK(nav_tick(&n, 1599) == 0 && !n.help);
+    CHECK(nav_home_release(&n, 1600) == NAV_RESULT_BACKED && nav_page(&n) == PG_SONG);
+
+    nav_goto(&n, SCREEN_MIX);
+    nav_home_press(&n, 5000);
+    CHECK(nav_tick(&n, 5599) == 0);
+    CHECK(nav_tick(&n, 5600) == 1 && n.help);
+    CHECK(nav_tick(&n, 5700) == 0); /* only one appearance */
+    CHECK(nav_home_release(&n, 6000) == NAV_RESULT_HELP_END && !n.help);
+    CHECK(nav_page(&n) == PG_MIX); /* did not back out */
+    CHECK(nav_home_release(&n, 6100) == NAV_RESULT_NONE);
+    /* The tick counter survives wraparound of the millisecond clock. */
+    nav_home_press(&n, 0xFFFFFF00u);
+    CHECK(nav_tick(&n, 0x00000300u) == 1);
+    nav_home_release(&n, 0x400);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Controls                                                                  */
+/* ------------------------------------------------------------------------ */
+
+static void test_controls(void) {
+    /* D2: only OCT-, OCT+ and PLAY are identified. */
+    CHECK(ctl_button_from_raw(0) == BTN_OCT_DOWN);
+    CHECK(ctl_button_from_raw(1) == BTN_OCT_UP);
+    CHECK(ctl_button_from_raw(12) == BTN_PLAY);
+    int mapped = 0;
+    for (int i = 0; i < CTL_RAW_BUTTONS; i++) {
+        if (ctl_button_from_raw(i) != BTN_NONE) mapped++;
+    }
+    CHECK(mapped == 3);
+    CHECK(ctl_button_from_raw(-1) == BTN_NONE && ctl_button_from_raw(CTL_RAW_BUTTONS) == BTN_NONE);
+
+    /* Help card enumerates every control exactly once. */
+    int seen[BTN_COUNT + ENC_COUNT + 2];
+    memset(seen, 0, sizeof(seen));
+    for (int i = 0; i < CTL_HELP_LINES; i++) {
+        ctl_control_t c = ctl_help_control(i);
+        int slot;
+        if (c.kind == CTL_BUTTON) slot = c.index;
+        else if (c.kind == CTL_ENCODER) slot = BTN_COUNT + c.index;
+        else if (c.kind == CTL_NOTE_KEY) slot = BTN_COUNT + ENC_COUNT;
+        else slot = BTN_COUNT + ENC_COUNT + 1;
+        CHECK(slot < (int)(sizeof(seen) / sizeof(seen[0])));
+        seen[slot]++;
+        CHECK(ctl_control_name(c)[0] != '\0' && strcmp(ctl_control_name(c), "?") != 0);
+    }
+    CHECK(CTL_HELP_LINES == BTN_COUNT + ENC_COUNT + 2);
+    for (size_t i = 0; i < sizeof(seen) / sizeof(seen[0]); i++) CHECK(seen[i] == 1);
+
+    /* FR-004: every page x control has a job or an explicit unused response. */
+    int unused_total = 0;
+    for (int p = 0; p < PG_COUNT; p++) {
+        for (int i = 0; i < CTL_HELP_LINES; i++) {
+            ctl_control_t c = ctl_help_control(i);
+            ctl_job_t j = ctl_job((page_t)p, c);
+            CHECK(j.label != NULL && j.label[0] != '\0');
+            if (j.unused) {
+                unused_total++;
+                char buf[64];
+                ctl_unused_text((page_t)p, c, buf, sizeof(buf));
+                CHECK(strlen(buf) > 6 && strstr(buf, ctl_control_name(c)) == buf);
+            }
+        }
+        /* FR-003: K1-K4 are four labeled parameters on every page, for every voice. */
+        for (int k = 0; k < 4; k++) {
+            for (int v = 0; v <= BAX_VOICE_NOISE; v++) {
+                const char *l = ctl_knob_label((page_t)p, k, v);
+                CHECK(l[0] != '\0' && l[0] != '@' && strcmp(l, "?") != 0);
+            }
+            ctl_control_t kc = { CTL_ENCODER, (uint8_t)k };
+            CHECK(!ctl_job((page_t)p, kc).unused);
+        }
+        /* Controls that always work. */
+        static const ctl_button_t always[] = { BTN_SEQ, BTN_HOME, BTN_PRESETS, BTN_ENV, BTN_LFO, BTN_FX,
+                                               BTN_ARP, BTN_SCL, BTN_GLO, BTN_OCT_DOWN, BTN_OCT_UP,
+                                               BTN_PLAY, BTN_REC, BTN_SAVE };
+        for (size_t a = 0; a < sizeof(always) / sizeof(always[0]); a++) {
+            ctl_control_t bc = { CTL_BUTTON, (uint8_t)always[a] };
+            CHECK(!ctl_job((page_t)p, bc).unused);
+        }
+        ctl_control_t alg = { CTL_BUTTON, BTN_ALGORITHM };
+        CHECK(ctl_job((page_t)p, alg).unused);
+        ctl_control_t keys = { CTL_NOTE_KEY, 0 };
+        ctl_control_t master = { CTL_MASTER, 0 };
+        CHECK(!ctl_job((page_t)p, keys).unused && !ctl_job((page_t)p, master).unused);
+    }
+    CHECK(unused_total > 0);
+
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, BAX_VOICE_PULSE1), "DUTY") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, BAX_VOICE_WAVE), "WAVE VOL") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, BAX_VOICE_NOISE), "WIDTH") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_ENV, 0, BAX_VOICE_WAVE), "SAMPLE") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_ENV, 0, BAX_VOICE_PULSE2), "LEVEL") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_ENV, 2, BAX_VOICE_NOISE), "PERIOD") == 0);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Edit: song, instruments, effects                                          */
+/* ------------------------------------------------------------------------ */
+
+static void test_edit_song(void) {
+    bax_song_t s;
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    CHECK(s.instrument_count == 4 && s.pattern_count == 4 && s.sequence_count == 4);
+    for (size_t i = 0; i < 4; i++) CHECK(total_steps(&s, i) == EDIT_PAT_DEFAULT_STEPS);
+    CHECK(song_contains(&s, "channel 1 => inst lead seq s1"));
+    CHECK(song_contains(&s, "channel 3 => inst bass seq s3"));
+    CHECK(idempotent(&s, "new song"));
+    dump_song(&s, "new_song");
+
+    CHECK_ST(edit_set_bpm(&s, 29), EDIT_RANGE);
+    CHECK_ST(edit_set_bpm(&s, 301), EDIT_RANGE);
+    CHECK(s.bpm == 120);
+    CHECK_ST(edit_set_bpm(&s, 30), EDIT_OK);
+    CHECK_ST(edit_adjust_bpm(&s, -100), EDIT_OK);
+    CHECK(s.bpm == EDIT_BPM_MIN);
+    CHECK_ST(edit_adjust_bpm(&s, 1000), EDIT_OK);
+    CHECK(s.bpm == EDIT_BPM_MAX);
+    CHECK_ST(edit_set_steps_per_bar(&s, 0), EDIT_RANGE);
+    CHECK_ST(edit_set_steps_per_bar(&s, 65), EDIT_RANGE);
+    CHECK_ST(edit_set_steps_per_bar(&s, 12), EDIT_OK);
+    CHECK_ST(edit_adjust_steps_per_bar(&s, 100), EDIT_OK);
+    CHECK(s.steps_per_bar == EDIT_SPB_MAX);
+    CHECK_ST(edit_set_steps_per_bar(&s, 8), EDIT_OK);
+    CHECK_ST(edit_set_bpm(&s, 144), EDIT_OK);
+    CHECK(song_contains(&s, "bpm 144") && song_contains(&s, "stepsPerBar 8"));
+
+    int r, m;
+    CHECK_ST(edit_scale_get(&s, &r, &m), EDIT_OK);
+    CHECK(r == -1);
+    CHECK_ST(edit_scale_set(&s, 2, 2), EDIT_OK);
+    CHECK(song_contains(&s, "scale D dorian"));
+    CHECK_ST(edit_scale_get(&s, &r, &m), EDIT_OK);
+    CHECK(r == 2 && m == 2);
+    CHECK_ST(edit_scale_adjust_root(&s, 1), EDIT_OK);
+    CHECK_ST(edit_scale_adjust_mode(&s, -10), EDIT_OK);
+    CHECK(song_contains(&s, "scale D# major"));
+    CHECK_ST(edit_scale_adjust_root(&s, 100), EDIT_OK);
+    CHECK(song_contains(&s, "scale B major"));
+    CHECK_ST(edit_scale_set(&s, 0, 99), EDIT_RANGE);
+    CHECK_ST(edit_scale_set(&s, 12, 0), EDIT_RANGE);
+    CHECK(idempotent(&s, "scale edits"));
+    CHECK_ST(edit_scale_set(&s, -1, 0), EDIT_OK);
+    CHECK(song_lacks(&s, "scale "));
+    CHECK_ST(edit_set_bpm(&s, EDIT_BPM_MIN), EDIT_OK);
+    CHECK_ST(edit_set_steps_per_bar(&s, EDIT_SPB_MIN), EDIT_OK);
+    dump_song(&s, "tempo_min");
+    CHECK_ST(edit_set_bpm(&s, EDIT_BPM_MAX), EDIT_OK);
+    CHECK_ST(edit_set_steps_per_bar(&s, EDIT_SPB_MAX), EDIT_OK);
+    dump_song(&s, "tempo_max");
+    CHECK(idempotent(&s, "tempo extremes"));
+    bax_song_free(&s);
+
+    /* A scale this page does not know is refused, never rewritten. */
+    CHECK(parse_text("chip gameboy\nbpm 120\nscale Db major warn\n", &s));
+    char *before = write_text(&s);
+    CHECK_ST(edit_scale_get(&s, &r, &m), EDIT_SCALE_UNKNOWN);
+    CHECK_ST(edit_scale_adjust_root(&s, 1), EDIT_SCALE_UNKNOWN);
+    CHECK_ST(edit_scale_adjust_mode(&s, 1), EDIT_SCALE_UNKNOWN);
+    char *after = write_text(&s);
+    CHECK(strcmp(before, after) == 0);
+    bax_free(before);
+    bax_free(after);
+    bax_song_free(&s);
+
+    /* Every scale root x mode the page can write is a song the oracle accepts
+     * (tools/test-composer.py verifies these files). */
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    for (int mi = 0; mi < EDIT_SCALE_MODES; mi++) {
+        for (int ri = 0; ri < EDIT_SCALE_ROOTS; ri++) {
+            CHECK_ST(edit_scale_set(&s, ri, mi), EDIT_OK);
+            if (ri == 0 || ri == 1 || ri == 11) {
+                char fname[64];
+                snprintf(fname, sizeof(fname), "scale_%d_%d", ri, mi);
+                dump_song(&s, fname);
+            }
+        }
+    }
+    bax_song_free(&s);
+}
+
+static void test_edit_instruments(void) {
+    bax_song_t s;
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    /* lead = 0 (pulse1), harmony = 1 (pulse2), bass = 2 (wave), hat = 3 (noise) */
+
+    CHECK(edit_inst_get(&s, 0, IP_DUTY, 0) == 50000);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_DUTY, 0, 1), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_DUTY, 0) == 75000);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_DUTY, 0, 5), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_DUTY, 0) == 75000);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_DUTY, 0, -9), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_DUTY, 0) == 12500);
+    CHECK(song_contains(&s, "duty=12.5"));
+    CHECK_ST(edit_inst_adjust(&s, 2, IP_DUTY, 0, 1), EDIT_WRONG_VOICE);
+    CHECK(edit_inst_get(&s, 2, IP_DUTY, 0) == EDIT_NA);
+
+    CHECK(edit_inst_get(&s, 0, IP_VOL, 0) == -1);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_VOL, 0, -1), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_VOL, 0) == 14);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_VOL, 0, 99), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_VOL, 0) == EDIT_VOL_MAX);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_VOL, 0, -99), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_VOL, 0) == 0);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_VOL, 0, 10), EDIT_OK);
+    CHECK(song_contains(&s, "vol=10"));
+
+    CHECK_ST(edit_inst_adjust(&s, 1, IP_LENGTH, 0, 1), EDIT_OK);
+    CHECK(edit_inst_get(&s, 1, IP_LENGTH, 0) == 0);
+    CHECK_ST(edit_inst_adjust(&s, 1, IP_LENGTH, 0, 500), EDIT_OK);
+    CHECK(edit_inst_get(&s, 1, IP_LENGTH, 0) == EDIT_LENGTH_MAX);
+    CHECK_ST(edit_inst_adjust(&s, 1, IP_LENGTH, 0, -500), EDIT_OK);
+    CHECK(edit_inst_get(&s, 1, IP_LENGTH, 0) == -1);
+    CHECK_ST(edit_inst_adjust(&s, 1, IP_LENGTH, 0, 20), EDIT_OK);
+
+    /* Envelope: pulse and noise; not wave. */
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_ENV_LEVEL, 0, -4), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_ENV_LEVEL, 0) == 8);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_ENV_DIR, 0, 1), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_ENV_DIR, 0) == (int)BAX_ENV_DIR_UP);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_ENV_DIR, 0, 9), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_ENV_DIR, 0) == (int)BAX_ENV_DIR_FLAT);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_ENV_PERIOD, 0, 99), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_ENV_PERIOD, 0) == 7);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_ENV_LEVEL, 0, 99), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_ENV_LEVEL, 0) == 15);
+    CHECK(song_contains(&s, "env=gb:15,flat,7"));
+    CHECK_ST(edit_inst_adjust(&s, 3, IP_ENV_LEVEL, 0, -2), EDIT_OK);
+    CHECK_ST(edit_inst_adjust(&s, 2, IP_ENV_LEVEL, 0, 1), EDIT_WRONG_VOICE);
+
+    /* Wave: volume list, samples, presets. */
+    CHECK(edit_inst_get(&s, 2, IP_WAVE_VOL, 0) == 100);
+    CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_VOL, 0, -1), EDIT_OK);
+    CHECK(edit_inst_get(&s, 2, IP_WAVE_VOL, 0) == 50);
+    CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_VOL, 0, -9), EDIT_OK);
+    CHECK(edit_inst_get(&s, 2, IP_WAVE_VOL, 0) == 0);
+    CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_VOL, 0, 2), EDIT_OK);
+    CHECK(edit_inst_get(&s, 2, IP_WAVE_VOL, 0) == 50);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_WAVE_VOL, 0, 1), EDIT_WRONG_VOICE);
+    CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) == 6); /* triangle: 0,2,4,6.. */
+    CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, 3, 100), EDIT_OK);
+    CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) == 15);
+    CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, 3, -100), EDIT_OK);
+    CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) == 0);
+    CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, 16, 1), EDIT_RANGE);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_WAVE_SAMPLE, 0, 1), EDIT_WRONG_VOICE);
+    for (int p = 0; p < EDIT_WAVE_PRESETS; p++) {
+        CHECK_ST(edit_inst_wave_preset(&s, 2, p), EDIT_OK);
+        CHECK(s.instruments[2].wave.count == 16);
+        for (int i = 0; i < 16; i++) CHECK(s.instruments[2].wave.samples[i] <= 15);
+        CHECK(idempotent(&s, "wave preset"));
+    }
+    CHECK(s.instruments[2].wave.samples[15] == 5); /* last preset: sine */
+    CHECK_ST(edit_inst_wave_preset(&s, 2, 9), EDIT_RANGE);
+    CHECK_ST(edit_inst_wave_preset(&s, 0, 0), EDIT_WRONG_VOICE);
+
+    /* Noise width. */
+    CHECK(edit_inst_get(&s, 3, IP_NOISE_WIDTH, 0) == 15);
+    CHECK_ST(edit_inst_adjust(&s, 3, IP_NOISE_WIDTH, 0, -1), EDIT_OK);
+    CHECK(edit_inst_get(&s, 3, IP_NOISE_WIDTH, 0) == 7);
+    CHECK(song_contains(&s, "gb:width=7"));
+    CHECK_ST(edit_inst_adjust(&s, 3, IP_NOISE_WIDTH, 0, 1), EDIT_OK);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_NOISE_WIDTH, 0, 1), EDIT_WRONG_VOICE);
+    CHECK_ST(edit_inst_adjust(&s, 9, IP_VOL, 0, 1), EDIT_NOT_FOUND);
+
+    CHECK(idempotent(&s, "instrument edits"));
+    dump_song(&s, "instrument_edits");
+
+    /* The extremes of every instrument range are oracle-accepted songs. */
+    for (size_t i = 0; i < 4; i++) {
+        edit_inst_adjust(&s, i, IP_VOL, 0, -99);
+        edit_inst_adjust(&s, i, IP_LENGTH, 0, -99);
+        edit_inst_adjust(&s, i, IP_LENGTH, 0, 1);
+        edit_inst_adjust(&s, i, IP_ENV_LEVEL, 0, -99);
+        edit_inst_adjust(&s, i, IP_ENV_PERIOD, 0, -99);
+        edit_inst_adjust(&s, i, IP_ENV_DIR, 0, -99);
+        edit_inst_adjust(&s, i, IP_DUTY, 0, -99);
+        edit_inst_adjust(&s, i, IP_WAVE_VOL, 0, -99);
+        edit_inst_adjust(&s, i, IP_NOISE_WIDTH, 0, -1);
+    }
+    dump_song(&s, "inst_min");
+    for (size_t i = 0; i < 4; i++) {
+        edit_inst_adjust(&s, i, IP_VOL, 0, 99);
+        edit_inst_adjust(&s, i, IP_LENGTH, 0, 99);
+        edit_inst_adjust(&s, i, IP_ENV_LEVEL, 0, 99);
+        edit_inst_adjust(&s, i, IP_ENV_PERIOD, 0, 99);
+        edit_inst_adjust(&s, i, IP_ENV_DIR, 0, 99);
+        edit_inst_adjust(&s, i, IP_DUTY, 0, 99);
+        edit_inst_adjust(&s, i, IP_WAVE_VOL, 0, 99);
+        edit_inst_adjust(&s, i, IP_NOISE_WIDTH, 0, 1);
+    }
+    for (int k = 0; k < 16; k++) edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, k, 99);
+    dump_song(&s, "inst_max");
+    CHECK(idempotent(&s, "instrument extremes"));
+    bax_song_free(&s);
+}
+
+static void test_edit_effects(void) {
+    bax_song_t s;
+    CHECK(parse_text("chip gameboy\nbpm 120\n"
+                     "inst lead type=pulse1 duty=50 env=gb:12,down,1\n"
+                     "effect wob = vib:4,8,sine,4,1\n"
+                     "effect slim = vib:3,6\n"
+                     "effect arpM = arp:4,7\n"
+                     "effect arpFour = arp:4,7,10,14\n"
+                     "effect slide = port:12\n"
+                     "pat p = C4<vib:3,5>:2 D4\n"
+                     "seq s = p\n"
+                     "channel 1 => inst lead seq s\n", &s));
+    CHECK(edit_effect_count(&s, BAX_EFFECT_VIBRATO) == 2);
+    CHECK(edit_effect_count(&s, BAX_EFFECT_ARPEGGIO) == 2);
+    int wob = edit_effect_nth(&s, BAX_EFFECT_VIBRATO, 0);
+    int slim = edit_effect_nth(&s, BAX_EFFECT_VIBRATO, 1);
+    int arpm = edit_effect_nth(&s, BAX_EFFECT_ARPEGGIO, 0);
+    int arp4 = edit_effect_nth(&s, BAX_EFFECT_ARPEGGIO, 1);
+    CHECK(wob >= 0 && slim >= 0 && arpm >= 0 && arp4 >= 0);
+    CHECK(edit_effect_nth(&s, BAX_EFFECT_VIBRATO, 2) == -1);
+    /* The inline <vib:3,5> effect is not a named effect and is never listed. */
+    CHECK(edit_effect_count(&s, BAX_EFFECT_VIBRATO) == 2);
+
+    CHECK(edit_vib_get(&s, (size_t)wob, 0) == 4 && edit_vib_get(&s, (size_t)wob, 1) == 8);
+    CHECK_ST(edit_vib_adjust(&s, (size_t)wob, 0, 1), EDIT_OK);
+    CHECK(song_contains(&s, "effect wob = vib:5,8,sine,4,1")); /* extra params kept */
+    CHECK_ST(edit_vib_adjust(&s, (size_t)wob, 1, -100), EDIT_OK);
+    CHECK(song_contains(&s, "effect wob = vib:5,1,sine,4,1"));
+    CHECK_ST(edit_vib_adjust(&s, (size_t)wob, 2, 1), EDIT_OK);
+    CHECK(song_contains(&s, "effect wob = vib:5,1,square,4,1"));
+    CHECK_ST(edit_vib_adjust(&s, (size_t)wob, 0, 100), EDIT_OK);
+    CHECK(edit_vib_get(&s, (size_t)wob, 0) == 15);
+    CHECK_ST(edit_vib_adjust(&s, (size_t)slim, 2, 1), EDIT_OK); /* shape added to "vib:3,6" */
+    CHECK(song_contains(&s, "effect slim = vib:3,6,square"));
+    CHECK_ST(edit_vib_adjust(&s, (size_t)slim, 2, 99), EDIT_OK);
+    CHECK(song_contains(&s, "effect slim = vib:3,6,saw"));
+    CHECK_ST(edit_vib_adjust(&s, (size_t)arpm, 0, 1), EDIT_NOT_FOUND); /* not a vibrato */
+    CHECK_ST(edit_vib_adjust(&s, 99, 0, 1), EDIT_NOT_FOUND);
+    CHECK_ST(edit_vib_adjust(&s, (size_t)wob, 7, 1), EDIT_RANGE);
+
+    CHECK_ST(edit_arp_adjust(&s, (size_t)arpm, 2, 10), EDIT_OK);
+    CHECK(song_contains(&s, "effect arpM = arp:4,7,10"));
+    CHECK_ST(edit_arp_adjust(&s, (size_t)arpm, 2, -50), EDIT_OK);
+    CHECK(song_contains(&s, "effect arpM = arp:4,7\n")); /* third semitone off drops the field */
+    CHECK_ST(edit_arp_adjust(&s, (size_t)arpm, 0, -1), EDIT_OK);
+    CHECK(song_contains(&s, "effect arpM = arp:3,7\n"));
+    CHECK_ST(edit_arp_adjust(&s, (size_t)arpm, 1, 100), EDIT_OK);
+    CHECK(edit_arp_get(&s, (size_t)arpm, 1) == 24);
+    /* Four semitones is more than this page edits: refused, unchanged. */
+    char *before = write_text(&s);
+    CHECK_ST(edit_arp_adjust(&s, (size_t)arp4, 0, 1), EDIT_EFFECT_PARAMS);
+    char *after = write_text(&s);
+    CHECK(strcmp(before, after) == 0);
+    bax_free(before);
+    bax_free(after);
+    CHECK_ST(edit_arp_adjust(&s, (size_t)wob, 0, 1), EDIT_NOT_FOUND);
+
+    size_t idx;
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_VIBRATO, &idx), EDIT_OK);
+    CHECK(strcmp(s.effects[idx].name, "vib1") == 0);
+    CHECK(song_contains(&s, "effect vib1 = vib:3,6,sine"));
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_ARPEGGIO, &idx), EDIT_OK);
+    CHECK(strcmp(s.effects[idx].name, "arp1") == 0);
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_PORTAMENTO, &idx), EDIT_RANGE);
+    CHECK(idempotent(&s, "effect edits"));
+    dump_song(&s, "effect_edits");
+    bax_song_free(&s);
+
+    /* Every vibrato waveform and arpeggio range the page can write is
+     * oracle-accepted (tools/test-composer.py verifies these files). */
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    size_t v, a;
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_VIBRATO, &v), EDIT_OK);
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_ARPEGGIO, &a), EDIT_OK);
+    for (int w = 0; w < EDIT_VIB_WAVES; w++) {
+        CHECK_ST(edit_vib_adjust(&s, v, 2, w == 0 ? -9 : 1), EDIT_OK);
+        char fname[64];
+        snprintf(fname, sizeof(fname), "vib_wave_%d", w);
+        dump_song(&s, fname);
+    }
+    edit_vib_adjust(&s, v, 0, 99);
+    edit_vib_adjust(&s, v, 1, 99);
+    dump_song(&s, "vib_max");
+    edit_arp_adjust(&s, a, 0, 99);
+    edit_arp_adjust(&s, a, 1, 99);
+    edit_arp_adjust(&s, a, 2, 99);
+    dump_song(&s, "arp_max");
+    bax_song_free(&s);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Edit: patterns                                                            */
+/* ------------------------------------------------------------------------ */
+
+static void test_edit_patterns(void) {
+    bax_song_t s;
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    CHECK_ST(edit_pattern_editable(&s, 0), EDIT_OK);
+    CHECK_ST(edit_pattern_editable(&s, 99), EDIT_NOT_FOUND);
+
+    CHECK_ST(edit_pattern_set_note(&s, 0, 0, 60), EDIT_OK);
+    CHECK(strcmp(tok(&s, 0, 0)->text, "C4") == 0 && tok(&s, 0, 0)->kind == BAX_TOKEN_NOTE);
+    CHECK(tok(&s, 0, 0)->semitone == 0 && tok(&s, 0, 0)->octave == 4);
+    CHECK(total_steps(&s, 0) == 16);
+    CHECK(s.patterns[0].rhs == NULL);
+
+    /* A longer note absorbs rests and keeps the pattern length. */
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 0, 4), EDIT_OK);
+    CHECK(total_steps(&s, 0) == 16 && s.patterns[0].token_count == 13);
+    CHECK(song_contains(&s, "pat p1 = C4:4 . . . . . . . . . . . .\n"));
+    CHECK_ST(edit_pattern_set_note(&s, 0, 1, 62), EDIT_INSIDE_NOTE);
+    CHECK_ST(edit_pattern_set_rest(&s, 0, 2), EDIT_INSIDE_NOTE);
+    CHECK_ST(edit_pattern_set_effect(&s, 0, 3, NULL), EDIT_INSIDE_NOTE);
+    /* Retuning a note keeps its length. */
+    CHECK_ST(edit_pattern_set_note(&s, 0, 0, 64), EDIT_OK);
+    CHECK(total_steps(&s, 0) == 16 && tok(&s, 0, 0)->duration == 4);
+    CHECK_ST(edit_pattern_nudge(&s, 0, 0, 3), EDIT_OK);
+    CHECK(strcmp(tok(&s, 0, 0)->text, "G4") == 0);
+    CHECK_ST(edit_pattern_nudge(&s, 0, 0, 1), EDIT_OK);
+    CHECK(strcmp(tok(&s, 0, 0)->text, "G#4") == 0);
+    CHECK_ST(edit_pattern_nudge(&s, 0, 0, 1000), EDIT_OK);
+    CHECK(strcmp(tok(&s, 0, 0)->text, "B8") == 0);
+    CHECK_ST(edit_pattern_nudge(&s, 0, 4, 1), EDIT_NOT_NOTE);
+
+    /* Shortening pads with rests; the next note does not move. */
+    CHECK_ST(edit_pattern_set_note(&s, 0, 6, 67), EDIT_OK);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 0, 2), EDIT_OK);
+    CHECK(total_steps(&s, 0) == 16);
+    step_cell_t cell;
+    steps_layout_range(&s.patterns[0], 6, &cell, 1);
+    CHECK(cell.kind == STEP_NOTE && cell.midi == 67);
+    /* A longer note may not cover the next note. */
+    char *before = write_text(&s);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 0, 7), EDIT_OVERLAP);
+    char *after = write_text(&s);
+    CHECK(strcmp(before, after) == 0);
+    bax_free(before);
+    bax_free(after);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 0, 0), EDIT_RANGE);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 0, EDIT_NOTE_MAX_DURATION + 1), EDIT_RANGE);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 3, 2), EDIT_NOT_NOTE);
+
+    /* Rest and hold replace a note without moving later steps. */
+    CHECK_ST(edit_pattern_set_hold(&s, 0, 0), EDIT_OK);
+    CHECK(total_steps(&s, 0) == 16 && tok(&s, 0, 0)->kind == BAX_TOKEN_HOLD);
+    CHECK_ST(edit_pattern_set_rest(&s, 0, 0), EDIT_OK);
+    CHECK_ST(edit_pattern_set_rest(&s, 0, 99), EDIT_RANGE);
+
+    /* Effects: named effects only, notes only. */
+    size_t vib;
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_VIBRATO, &vib), EDIT_OK);
+    CHECK_ST(edit_pattern_set_note(&s, 0, 2, 62), EDIT_OK);
+    CHECK_ST(edit_pattern_set_effect(&s, 0, 2, "vib1"), EDIT_OK);
+    CHECK(song_contains(&s, "D4<vib1>"));
+    CHECK_ST(edit_pattern_set_effect(&s, 0, 2, "nope"), EDIT_NOT_FOUND);
+    CHECK_ST(edit_pattern_set_effect(&s, 0, 3, "vib1"), EDIT_NOT_NOTE);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 2, 3), EDIT_OK);
+    CHECK(song_contains(&s, "D4<vib1>:3"));
+    CHECK_ST(edit_pattern_set_note(&s, 0, 2, 65), EDIT_OK); /* retune keeps effect + length */
+    CHECK(song_contains(&s, "F4<vib1>:3"));
+    CHECK_ST(edit_pattern_set_effect(&s, 0, 2, ""), EDIT_OK);
+    CHECK(song_contains(&s, "F4:3"));
+    CHECK(idempotent(&s, "pattern edits"));
+
+    /* Append at the end and resize. */
+    size_t n = total_steps(&s, 0);
+    CHECK_ST(edit_pattern_set_note(&s, 0, n, 70), EDIT_OK);
+    CHECK(total_steps(&s, 0) == n + 1);
+    CHECK_ST(edit_pattern_set_note(&s, 0, n + 5, 70), EDIT_RANGE);
+    CHECK_ST(edit_pattern_resize(&s, 0, 20), EDIT_OK);
+    CHECK(total_steps(&s, 0) == 20);
+    CHECK_ST(edit_pattern_resize(&s, 0, 0), EDIT_RANGE);
+    CHECK_ST(edit_pattern_resize(&s, 0, EDIT_PAT_MAX_STEPS + 1), EDIT_RANGE);
+    CHECK_ST(edit_pattern_resize(&s, 0, 4), EDIT_INSIDE_NOTE); /* step 4 is inside F4:3? no: see below */
+    bax_song_free(&s);
+
+    /* Resize cuts at a cell boundary, never through a note. */
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    CHECK_ST(edit_pattern_set_note(&s, 0, 6, 60), EDIT_OK);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 6, 4), EDIT_OK);
+    CHECK_ST(edit_pattern_resize(&s, 0, 8), EDIT_INSIDE_NOTE);
+    CHECK_ST(edit_pattern_resize(&s, 0, 6), EDIT_OK);
+    CHECK(total_steps(&s, 0) == 6);
+    CHECK_ST(edit_pattern_resize(&s, 0, 10), EDIT_OK);
+    CHECK(total_steps(&s, 0) == 10);
+    CHECK_ST(edit_pattern_set_note(&s, 0, 9, 72), EDIT_OK);
+    /* Growing a note at the end of the pattern extends the pattern. */
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 9, 3), EDIT_OK);
+    CHECK(total_steps(&s, 0) == 12);
+    CHECK(idempotent(&s, "resize"));
+
+    /* Named hits. */
+    CHECK_ST(edit_pattern_set_hit(&s, 3, 0, "hat"), EDIT_OK);
+    CHECK(tok(&s, 3, 0)->kind == BAX_TOKEN_INLINE_INST && strcmp(tok(&s, 3, 0)->text, "hat") == 0);
+    CHECK_ST(edit_pattern_set_hit(&s, 3, 0, "nope"), EDIT_NOT_FOUND);
+    CHECK_ST(edit_pattern_set_hit(&s, 3, 0, "bad name"), EDIT_RANGE);
+    CHECK_ST(edit_pattern_set_duration(&s, 3, 0, 2), EDIT_NOT_NOTE);
+    CHECK(song_contains(&s, "pat p4 = hat . . ."));
+    step_cell_t hc;
+    steps_layout_range(&s.patterns[3], 0, &hc, 1);
+    CHECK(hc.kind == STEP_HIT);
+    CHECK(idempotent(&s, "hits"));
+
+    /* A new pattern and a noise-voice note. */
+    size_t np;
+    CHECK_ST(edit_pattern_new(&s, &np), EDIT_OK);
+    CHECK(np == 4 && strcmp(s.patterns[np].name, "p5") == 0 && total_steps(&s, np) == 16);
+    CHECK(idempotent(&s, "new pattern"));
+    dump_song(&s, "pattern_edits");
+    bax_song_free(&s);
+
+    /* Constructs the grid cannot show are refused with a named reason and left alone. */
+    static const struct {
+        const char *rhs;
+        edit_status_t want;
+    } refuse[] = {
+        { "(C4 D4)*2 E4", EDIT_PAT_TOKEN },   /* group repeat */
+        { "C4*2 D4", EDIT_PAT_TOKEN },         /* token repeat */
+        { "C4:1 D4", EDIT_PAT_SYNTAX },        /* explicit :1 would be rewritten */
+        { "kick<fx> . .", EDIT_PAT_TOKEN },    /* hit with an effect */
+    };
+    for (size_t i = 0; i < sizeof(refuse) / sizeof(refuse[0]); i++) {
+        char text[256];
+        snprintf(text, sizeof(text), "chip gameboy\nbpm 120\npat p = %s\n", refuse[i].rhs);
+        CHECK(parse_text(text, &s));
+        char *b = write_text(&s);
+        CHECK_ST(edit_pattern_editable(&s, 0), refuse[i].want);
+        CHECK_ST(edit_pattern_set_note(&s, 0, 0, 60), refuse[i].want);
+        CHECK_ST(edit_pattern_set_rest(&s, 0, 0), refuse[i].want);
+        CHECK_ST(edit_pattern_set_duration(&s, 0, 0, 2), refuse[i].want);
+        CHECK_ST(edit_pattern_resize(&s, 0, 4), refuse[i].want);
+        char *a = write_text(&s);
+        CHECK(strcmp(b, a) == 0); /* never silently simplified */
+        CHECK(contains(a, refuse[i].rhs));
+        bax_free(a);
+        bax_free(b);
+        bax_song_free(&s);
+    }
+
+    /* A plain hand-written pattern is editable and keeps its other steps. */
+    CHECK(parse_text("chip gameboy\nbpm 120\npat p = inst bass C4:2 . vol:7 E4 - hat\n", &s));
+    CHECK_ST(edit_pattern_editable(&s, 0), EDIT_OK);
+    CHECK_ST(edit_pattern_set_note(&s, 0, 2, 67), EDIT_OK); /* replace the rest */
+    CHECK(song_contains(&s, "pat p = inst bass C4:2 G4 vol:7 E4 - hat"));
+    CHECK_ST(edit_pattern_set_rest(&s, 0, 0), EDIT_OK);      /* note:2 -> rest + rest */
+    CHECK(song_contains(&s, "pat p = inst bass . . G4 vol:7 E4 - hat"));
+    CHECK(idempotent(&s, "hand-written pattern"));
+    bax_song_free(&s);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Edit: sequences, channels, mix                                            */
+/* ------------------------------------------------------------------------ */
+
+static void test_edit_sequences(void) {
+    bax_song_t s;
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+
+    size_t seq;
+    CHECK_ST(edit_channel_chain(&s, 0, &seq), EDIT_OK);
+    CHECK(seq == 0 && s.sequences[0].item_count == 1);
+    CHECK(edit_channel_first_pattern(&s, 0) == 0 && edit_channel_first_pattern(&s, 3) == 3);
+    CHECK(edit_channel_inst_index(&s, 2) == 2);
+
+    CHECK_ST(edit_seq_insert(&s, 0, 1, 1), EDIT_OK);
+    CHECK_ST(edit_seq_insert(&s, 0, 2, 2), EDIT_OK);
+    CHECK(song_contains(&s, "seq s1 = p1 p2 p3\n"));
+    CHECK_ST(edit_seq_move(&s, 0, 0, 2), EDIT_OK);
+    CHECK(song_contains(&s, "seq s1 = p2 p3 p1\n"));
+    CHECK_ST(edit_seq_move(&s, 0, 2, 0), EDIT_OK);
+    CHECK(song_contains(&s, "seq s1 = p1 p2 p3\n"));
+    CHECK_ST(edit_seq_move(&s, 0, 1, 9), EDIT_RANGE);
+    CHECK_ST(edit_seq_set_pattern(&s, 0, 1, 3), EDIT_OK);
+    CHECK(song_contains(&s, "seq s1 = p1 p4 p3\n"));
+    CHECK_ST(edit_seq_remove(&s, 0, 1), EDIT_OK);
+    CHECK(song_contains(&s, "seq s1 = p1 p3\n"));
+    CHECK_ST(edit_seq_remove(&s, 0, 5), EDIT_RANGE);
+    CHECK_ST(edit_seq_insert(&s, 0, 9, 0), EDIT_RANGE);
+    CHECK_ST(edit_seq_insert(&s, 0, 0, 99), EDIT_NOT_FOUND);
+
+    CHECK_ST(edit_seq_set_oct(&s, 0, 1, 1), EDIT_OK);
+    CHECK(song_contains(&s, "seq s1 = p1 p3:oct(1)\n"));
+    CHECK(s.sequences[0].items[1].oct_offset == 1);
+    CHECK_ST(edit_seq_set_oct(&s, 0, 1, -2), EDIT_OK);
+    CHECK(song_contains(&s, "seq s1 = p1 p3:oct(-2)\n"));
+    CHECK_ST(edit_seq_set_pattern(&s, 0, 1, 1), EDIT_OK); /* modifiers stay */
+    CHECK(song_contains(&s, "seq s1 = p1 p2:oct(-2)\n"));
+    CHECK_ST(edit_seq_set_oct(&s, 0, 1, 0), EDIT_OK);
+    CHECK(song_contains(&s, "seq s1 = p1 p2\n"));
+    CHECK_ST(edit_seq_set_oct(&s, 0, 1, 4), EDIT_RANGE);
+    CHECK_ST(edit_seq_set_oct(&s, 0, 7, 1), EDIT_RANGE);
+    CHECK(idempotent(&s, "sequence edits"));
+    CHECK_ST(edit_seq_set_oct(&s, 0, 1, EDIT_OCT_OFFSET_MIN), EDIT_OK);
+    dump_song(&s, "oct_min");
+    CHECK_ST(edit_seq_set_oct(&s, 0, 1, EDIT_OCT_OFFSET_MAX), EDIT_OK);
+    dump_song(&s, "oct_max");
+    CHECK_ST(edit_seq_set_oct(&s, 0, 1, 0), EDIT_OK);
+
+    size_t ns;
+    CHECK_ST(edit_seq_new(&s, &ns), EDIT_OK);
+    CHECK(strcmp(s.sequences[ns].name, "s5") == 0);
+    CHECK_ST(edit_channel_bind_seq(&s, 1, ns), EDIT_OK);
+    CHECK_ST(edit_channel_chain(&s, 1, &seq), EDIT_OK);
+    CHECK(seq == ns && edit_channel_first_pattern(&s, 1) == -1);
+    CHECK_ST(edit_seq_insert(&s, ns, 0, 1), EDIT_OK);
+    CHECK(edit_channel_first_pattern(&s, 1) == 1);
+    CHECK(song_contains(&s, "channel 2 => inst harmony seq s5"));
+    CHECK_ST(edit_channel_set_inst(&s, 1, 3), EDIT_OK);
+    CHECK(song_contains(&s, "channel 2 => inst hat seq s5"));
+    CHECK_ST(edit_channel_set_inst(&s, 1, 9), EDIT_NOT_FOUND);
+    CHECK_ST(edit_channel_bind_seq(&s, 9, 0), EDIT_RANGE);
+    CHECK_ST(edit_channel_bind_seq(&s, 1, 99), EDIT_NOT_FOUND);
+    CHECK(idempotent(&s, "channel edits"));
+    dump_song(&s, "chain_edits");
+    bax_song_free(&s);
+
+    /* Repeats on a tile are refused, not rewritten. */
+    CHECK(parse_text("chip gameboy\nbpm 120\ninst a type=pulse1 duty=50 env=gb:12,down,1\n"
+                     "pat p = C4 . . .\nseq s = p*2 p:inst(a)\nchannel 1 => inst a seq s\n", &s));
+    char *b = write_text(&s);
+    CHECK_ST(edit_seq_set_oct(&s, 0, 0, 1), EDIT_SEQ_REPEAT);
+    char *a = write_text(&s);
+    CHECK(strcmp(a, b) == 0);
+    CHECK_ST(edit_seq_set_oct(&s, 0, 1, 1), EDIT_OK);
+    CHECK(song_contains(&s, "seq s = p*2 p:inst(a):oct(1)\n"));
+    bax_free(a);
+    bax_free(b);
+    bax_song_free(&s);
+
+    /* Channel binding shapes the chain editor refuses (named reasons). */
+    CHECK(parse_text("chip gameboy\nbpm 120\ninst a type=pulse1 duty=50 env=gb:12,down,1\n"
+                     "pat p = C4 . . .\nseq s = p\nseq t = p\n"
+                     "channel 1 => inst a seq s t\n"
+                     "channel 2 => inst a seq s:oct(1)\n"
+                     "channel 3 => inst a pat p\n", &s));
+    CHECK_ST(edit_channel_chain(&s, 0, &seq), EDIT_CHANNEL_MULTI);
+    CHECK_ST(edit_channel_chain(&s, 1, &seq), EDIT_CHANNEL_MODS);
+    CHECK_ST(edit_channel_chain(&s, 2, &seq), EDIT_CHANNEL_PAT);
+    CHECK_ST(edit_channel_chain(&s, 3, &seq), EDIT_NO_SEQUENCE);
+    CHECK(edit_channel_first_pattern(&s, 2) == 0);
+    strncpy(s.channels[3].role, "mel", sizeof(s.channels[3].role) - 1);
+    CHECK_ST(edit_channel_chain(&s, 3, &seq), EDIT_CHANNEL_ROLE);
+    CHECK_ST(edit_channel_bind_seq(&s, 3, 0), EDIT_CHANNEL_ROLE);
+    bax_song_free(&s);
+}
+
+static void test_mix(void) {
+    mix_state_t m;
+    mix_reset(&m);
+    CHECK(mix_audible_mask(&m) == 0x0F);
+    mix_toggle_mute(&m, 1);
+    CHECK(mix_audible_mask(&m) == 0x0D);
+    mix_toggle_solo(&m, 2);
+    CHECK(mix_audible_mask(&m) == 0x04);
+    mix_toggle_solo(&m, 1); /* soloed but muted: still silent */
+    CHECK(mix_audible_mask(&m) == 0x04);
+    mix_toggle_mute(&m, 1);
+    CHECK(mix_audible_mask(&m) == 0x06);
+    mix_toggle_solo(&m, 2);
+    mix_toggle_solo(&m, 1);
+    CHECK(mix_audible_mask(&m) == 0x0F);
+    mix_toggle_mute(&m, 9); /* out of range: ignored */
+    CHECK(m.mute == 0);
+    mix_reset(&m);
+    CHECK(m.mute == 0 && m.solo == 0);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Controller scenario                                                       */
+/* ------------------------------------------------------------------------ */
+
+static uint32_t g_now;
+
+static void press(composer_t *c, ctl_button_t b) {
+    g_now += 10;
+    composer_button(c, b, 1, g_now);
+    g_now += 10;
+    composer_button(c, b, 0, g_now);
+}
+
+static void turn(composer_t *c, ctl_encoder_t e, int d) {
+    composer_encoder(c, e, d);
+}
+
+static void key(composer_t *c, int k) {
+    composer_note_key(c, k, 1);
+    composer_note_key(c, k, 0);
+}
+
+static int toast_is(const composer_t *c, const char *text) {
+    const char *t = composer_toast(c, g_now);
+    return t && strcmp(t, text) == 0;
+}
+
+static void test_controller(void) {
+    bax_song_t s;
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    composer_t c;
+    composer_init(&c, &s);
+    g_now = 1000;
+    CHECK(composer_page(&c) == PG_SONG && c.channel == 0 && c.pat == 0 && c.inst == 0);
+    CHECK(c.redraw & CW_ALL);
+    composer_take_events(&c);
+
+    /* Song: tempo knob (fine, then coarse via the FINE encoder). */
+    turn(&c, ENC_K1, 1);
+    CHECK(s.bpm == 121);
+    CHECK(composer_take_events(&c) & CEV_MODEL_CHANGED);
+    turn(&c, ENC_FINE, 1);
+    CHECK(c.coarse && toast_is(&c, "STEP: COARSE (X5)"));
+    turn(&c, ENC_K1, 2);
+    CHECK(s.bpm == 131);
+    turn(&c, ENC_FINE, -1);
+    CHECK(!c.coarse);
+    turn(&c, ENC_K2, -8);
+    CHECK(s.steps_per_bar == 8);
+    turn(&c, ENC_K4, 1); /* channel 1 instrument -> harmony */
+    CHECK(strcmp(s.channels[0].default_inst, "harmony") == 0 && c.inst == 1);
+    turn(&c, ENC_K4, -1);
+    CHECK(strcmp(s.channels[0].default_inst, "lead") == 0);
+    turn(&c, ENC_PAGE, 1); /* unused on Song: on-screen response */
+    CHECK(toast_is(&c, "PAGE: UNUSED HERE"));
+
+    /* Unmapped raw ids give an on-screen response; mapped ones work. */
+    composer_raw_button(&c, 5, 1, g_now);
+    CHECK(toast_is(&c, "BUTTON 5: NOT MAPPED YET"));
+    composer_take_events(&c);
+    composer_raw_button(&c, 12, 1, g_now);
+    composer_raw_button(&c, 12, 0, g_now);
+    CHECK(composer_take_events(&c) == CEV_PLAY_TOGGLE);
+    press(&c, BTN_ALGORITHM);
+    CHECK(toast_is(&c, "ALGORITHM: UNUSED ON GAME BOY"));
+    press(&c, BTN_REC);
+    CHECK(toast_is(&c, "REC: COMING IN 007"));
+    press(&c, BTN_SAVE);
+    CHECK(toast_is(&c, "SAVE: NEEDS STORE (006)"));
+    press(&c, BTN_EDIT); /* EDIT has no job on Song */
+    CHECK(toast_is(&c, "EDIT: UNUSED HERE"));
+    composer_tick(&c, g_now + COMPOSER_TOAST_MS + 1);
+    CHECK(composer_toast(&c, g_now + COMPOSER_TOAST_MS + 1) == NULL);
+    g_now += COMPOSER_TOAST_MS + 10;
+
+    /* Navigation: SEQ cycles, HOME backs out, hold HOME shows help. */
+    press(&c, BTN_SEQ);
+    CHECK(composer_page(&c) == PG_PATTERN);
+    composer_take_events(&c);
+
+    /* Pattern: note keys enter notes and audition. */
+    composer_note_key(&c, 7, 1); /* F3 + 7 = C4 */
+    CHECK(strcmp(tok(&s, 0, 0)->text, "C4") == 0);
+    CHECK(c.step == 1);
+    uint8_t ev = composer_take_events(&c);
+    CHECK((ev & CEV_AUDITION_ON) && (ev & CEV_MODEL_CHANGED) && c.audition_midi == 60 && c.audition_inst == 0);
+    composer_note_key(&c, 7, 0);
+    CHECK(composer_take_events(&c) == CEV_AUDITION_OFF);
+    press(&c, BTN_OCT_UP);
+    key(&c, 9); /* F3 + 9 + 12 = D#4+... = 74 (D5) */
+    CHECK(strcmp(tok(&s, 0, 1)->text, "D5") == 0 && c.step == 2);
+    press(&c, BTN_OCT_DOWN);
+    press(&c, BTN_OCT_DOWN);
+    CHECK(c.octave == -1);
+    press(&c, BTN_OCT_UP);
+    /* EDIT + key: place a note and stay. */
+    composer_button(&c, BTN_EDIT, 1, g_now);
+    key(&c, 12);
+    CHECK(strcmp(tok(&s, 0, 2)->text, "F4") == 0 && c.step == 2);
+    composer_button(&c, BTN_EDIT, 0, g_now);
+    key(&c, 14);
+    CHECK(strcmp(tok(&s, 0, 2)->text, "G4") == 0 && c.step == 3);
+    /* Cursor + knobs. */
+    turn(&c, ENC_CURSOR, -3);
+    CHECK(c.step == 0);
+    turn(&c, ENC_K2, 2); /* length 1 -> 3: swallows rests, but step 1 holds a note */
+    CHECK(toast_is(&c, "WOULD COVER NEXT NOTE"));
+    turn(&c, ENC_CURSOR, 5);
+    CHECK(c.step == 5);
+    turn(&c, ENC_K2, 1);
+    CHECK(toast_is(&c, "STEP IS NOT A NOTE"));
+    turn(&c, ENC_K1, 1); /* knob on a rest creates the default note */
+    CHECK(tok(&s, 0, 5)->kind == BAX_TOKEN_NOTE);
+    turn(&c, ENC_K1, 2);
+    CHECK(steps_midi_from(tok(&s, 0, 5)->semitone, tok(&s, 0, 5)->octave) == 62);
+    turn(&c, ENC_K2, 3);
+    CHECK(tok(&s, 0, 5)->duration == 4);
+    press(&c, BTN_SELECT); /* SELECT clears the step */
+    CHECK(tok(&s, 0, 5)->kind == BAX_TOKEN_REST && total_steps(&s, 0) == 16);
+    turn(&c, ENC_PAGE, 1); /* a page on: the append position at the end of the pattern */
+    CHECK(c.step == 16);
+    turn(&c, ENC_PAGE, -1);
+    CHECK(c.step == 0);
+    turn(&c, ENC_K3, 1); /* next pattern */
+    CHECK(c.pat == 1 && c.step == 0);
+    turn(&c, ENC_K3, -1);
+    CHECK(c.pat == 0);
+
+    /* Pattern effect via K4 and via the FX picker. */
+    size_t vib;
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_VIBRATO, &vib), EDIT_OK);
+    turn(&c, ENC_K4, 1);
+    CHECK(strcmp(tok(&s, 0, 0)->effect_name, "vib1") == 0);
+    turn(&c, ENC_K4, -1);
+    CHECK(tok(&s, 0, 0)->effect_name[0] == '\0');
+    press(&c, BTN_FX);
+    CHECK(composer_page(&c) == PG_FX && c.fx_pick == 0);
+    turn(&c, ENC_K1, 1);
+    CHECK(c.fx_pick == 1);
+    press(&c, BTN_SELECT);
+    CHECK(strcmp(tok(&s, 0, 0)->effect_name, "vib1") == 0);
+    CHECK(composer_page(&c) == PG_PATTERN); /* picking returns */
+
+    /* HOME: back from a detail page, then from the screen. */
+    press(&c, BTN_ARP);
+    CHECK(composer_page(&c) == PG_ARP);
+    press(&c, BTN_HOME);
+    CHECK(composer_page(&c) == PG_PATTERN);
+    press(&c, BTN_HOME);
+    CHECK(composer_page(&c) == PG_SONG);
+    press(&c, BTN_HOME);
+    CHECK(toast_is(&c, "ALREADY AT SONG"));
+
+    /* Hold HOME: help card appears, other controls are ignored, release does not back out. */
+    press(&c, BTN_SEQ);
+    CHECK(composer_page(&c) == PG_PATTERN);
+    g_now += 100;
+    composer_button(&c, BTN_HOME, 1, g_now);
+    c.redraw = 0;
+    composer_tick(&c, g_now + NAV_HELP_HOLD_MS - 1);
+    CHECK(!c.nav.help);
+    composer_tick(&c, g_now + NAV_HELP_HOLD_MS);
+    CHECK(c.nav.help && (c.redraw & CW_ALL));
+    (void)composer_take_events(&c); /* drop events from the earlier steps */
+    press(&c, BTN_SEQ);
+    turn(&c, ENC_K1, 5);
+    composer_note_key(&c, 3, 1);
+    CHECK(composer_page(&c) == PG_PATTERN);
+    CHECK((composer_take_events(&c) & CEV_AUDITION_ON) == 0);
+    g_now += NAV_HELP_HOLD_MS + 50;
+    composer_button(&c, BTN_HOME, 0, g_now);
+    CHECK(!c.nav.help && composer_page(&c) == PG_PATTERN);
+
+    /* Chain. */
+    press(&c, BTN_SEQ);
+    CHECK(composer_page(&c) == PG_CHAIN);
+    press(&c, BTN_SELECT); /* add a tile after the cursor */
+    CHECK(s.sequences[0].item_count == 2 && c.tile == 1);
+    turn(&c, ENC_K1, 1); /* tile pattern p1 -> p2 */
+    CHECK(strcmp(s.sequences[0].items[1].pattern_name, "p2") == 0);
+    turn(&c, ENC_K2, 1);
+    CHECK(song_contains(&s, "seq s1 = p1 p2:oct(1)\n"));
+    composer_button(&c, BTN_EDIT, 1, g_now);
+    turn(&c, ENC_CURSOR, -1); /* EDIT + cursor moves the tile */
+    composer_button(&c, BTN_EDIT, 0, g_now);
+    CHECK(c.tile == 0 && song_contains(&s, "seq s1 = p2:oct(1) p1\n"));
+    turn(&c, ENC_CURSOR, 1);
+    composer_button(&c, BTN_EDIT, 1, g_now);
+    press(&c, BTN_SELECT); /* EDIT + SELECT removes */
+    composer_button(&c, BTN_EDIT, 0, g_now);
+    CHECK(s.sequences[0].item_count == 1 && song_contains(&s, "seq s1 = p2:oct(1)\n"));
+    turn(&c, ENC_K3, 1); /* bind channel 1 to the next sequence */
+    CHECK(strcmp(s.channels[0].ref_names[0], "s2") == 0);
+    turn(&c, ENC_K3, -1);
+    CHECK(strcmp(s.channels[0].ref_names[0], "s1") == 0);
+    turn(&c, ENC_K4, 1); /* channel 2 */
+    CHECK(c.channel == 1 && c.pat == 1 && c.inst == 1);
+    turn(&c, ENC_K4, -1);
+    CHECK(c.channel == 0);
+
+    /* Instrument screen, envelope page, instrument list. */
+    press(&c, BTN_SEQ);
+    CHECK(composer_page(&c) == PG_INSTRUMENT);
+    turn(&c, ENC_K1, 1);
+    CHECK(s.instruments[0].duty_x1000 == 75000);
+    turn(&c, ENC_K2, -1);
+    CHECK(s.instruments[0].vol == 14);
+    turn(&c, ENC_K4, 5);
+    CHECK(s.instruments[0].length == 4);
+    turn(&c, ENC_K4, -1);
+    CHECK(s.instruments[0].length == 3);
+    press(&c, BTN_ENV);
+    CHECK(composer_page(&c) == PG_ENV);
+    turn(&c, ENC_K1, -2);
+    CHECK(s.instruments[0].env.level == 10);
+    turn(&c, ENC_K3, 2);
+    CHECK(s.instruments[0].env.period == 3);
+    turn(&c, ENC_CURSOR, 1);
+    CHECK(toast_is(&c, "CURSOR: WAVE INSTRUMENT ONLY"));
+    press(&c, BTN_SELECT);
+    CHECK(toast_is(&c, "NOT A WAVE INSTRUMENT"));
+    press(&c, BTN_HOME);
+    CHECK(composer_page(&c) == PG_INSTRUMENT);
+    press(&c, BTN_PRESETS);
+    CHECK(composer_page(&c) == PG_INST_LIST);
+    turn(&c, ENC_K1, 1);
+    CHECK(c.inst == 1);
+    press(&c, BTN_SELECT);
+    CHECK(strcmp(s.channels[0].default_inst, "harmony") == 0 && composer_page(&c) == PG_INSTRUMENT);
+    c.channel = 0;
+    turn(&c, ENC_K3, -1);
+    CHECK(c.inst == 0);
+    press(&c, BTN_SELECT); /* instrument page SELECT assigns too */
+    CHECK(strcmp(s.channels[0].default_inst, "lead") == 0);
+    /* Audition uses the instrument shown on instrument pages. */
+    turn(&c, ENC_K3, 1);
+    composer_take_events(&c);
+    key(&c, 0);
+    CHECK(c.audition_inst == 1);
+    composer_take_events(&c);
+
+    /* Wave drawing on a wave instrument. */
+    c.channel = 0;
+    nav_goto(&c.nav, SCREEN_SONG);
+    turn(&c, ENC_K3, 2); /* channel 3: bass (wave) */
+    CHECK(c.channel == 2 && c.inst == 2);
+    press(&c, BTN_ENV);
+    CHECK(composer_page(&c) == PG_ENV);
+    turn(&c, ENC_CURSOR, 4);
+    CHECK(c.wave_cursor == 4);
+    int before_sample = s.instruments[2].wave.samples[4];
+    turn(&c, ENC_K1, -1);
+    CHECK(s.instruments[2].wave.samples[4] == before_sample - 1);
+    turn(&c, ENC_K3, 1); /* preset: saw */
+    CHECK(s.instruments[2].wave.samples[7] == 7);
+    press(&c, BTN_SELECT); /* next preset: square */
+    CHECK(s.instruments[2].wave.samples[7] == 15 && s.instruments[2].wave.samples[8] == 0);
+    turn(&c, ENC_K2, -1);
+    CHECK(s.instruments[2].wave_volume == 50);
+    turn(&c, ENC_CURSOR, 8);
+    CHECK(c.wave_cursor == 12 && s.instruments[2].wave.samples[12] == 0);
+    turn(&c, ENC_FINE, 1);
+    turn(&c, ENC_K1, 1); /* coarse sample step */
+    CHECK(s.instruments[2].wave.samples[12] == 5);
+    turn(&c, ENC_FINE, -1);
+    press(&c, BTN_HOME);
+
+    /* Vibrato and arpeggio pages create effects on demand. */
+    press(&c, BTN_LFO);
+    CHECK(composer_page(&c) == PG_LFO && c.vib_eff == 0);
+    CHECK(edit_effect_count(&s, BAX_EFFECT_VIBRATO) == 1);
+    turn(&c, ENC_K1, 1);
+    CHECK(edit_vib_get(&s, (size_t)c.vib_eff, 0) == 4);
+    turn(&c, ENC_K3, 1);
+    CHECK(song_contains(&s, "effect vib1 = vib:4,6,square"));
+    press(&c, BTN_SELECT);
+    CHECK(edit_effect_count(&s, BAX_EFFECT_VIBRATO) == 2);
+    CHECK(c.vib_eff == 1);
+    turn(&c, ENC_K4, -1);
+    CHECK(c.vib_eff == 0);
+    press(&c, BTN_HOME);
+    press(&c, BTN_ARP);
+    CHECK(composer_page(&c) == PG_ARP && c.arp_eff < 0);
+    turn(&c, ENC_K1, 1);
+    CHECK(toast_is(&c, "NO ARPEGGIO: PRESS SELECT"));
+    press(&c, BTN_SELECT);
+    CHECK(c.arp_eff >= 0 && edit_arp_get(&s, (size_t)c.arp_eff, 0) == 4);
+    turn(&c, ENC_K3, 7);
+    CHECK(song_contains(&s, "effect arp1 = arp:4,7,7"));
+    press(&c, BTN_HOME);
+
+    /* Scale and song-level pages. */
+    press(&c, BTN_SCL);
+    CHECK(composer_page(&c) == PG_SCALE);
+    turn(&c, ENC_K1, 3); /* no scale (-1) + 3 -> D */
+    CHECK(song_contains(&s, "scale D major"));
+    turn(&c, ENC_K2, 2);
+    CHECK(song_contains(&s, "scale D dorian"));
+    turn(&c, ENC_K3, 5);
+    CHECK(s.bpm == 136);
+    press(&c, BTN_SELECT);
+    CHECK(song_lacks(&s, "scale "));
+    press(&c, BTN_GLO);
+    CHECK(composer_page(&c) == PG_GLOBAL);
+    turn(&c, ENC_K1, -6);
+    CHECK(s.bpm == 130);
+    turn(&c, ENC_K2, 8);
+    CHECK(s.steps_per_bar == 16);
+    press(&c, BTN_SELECT);
+    CHECK(toast_is(&c, "SELECT: UNUSED HERE"));
+    press(&c, BTN_HOME);
+
+    /* Mix: transient mute/solo and levels on the instrument's vol=. */
+    nav_goto(&c.nav, SCREEN_MIX);
+    c.channel = 0;
+    composer_take_events(&c);
+    press(&c, BTN_SELECT);
+    CHECK(composer_audible_mask(&c) == 0x0E && (composer_take_events(&c) & CEV_MIX_CHANGED));
+    composer_button(&c, BTN_EDIT, 1, g_now);
+    turn(&c, ENC_CURSOR, 1);
+    press(&c, BTN_SELECT); /* EDIT + SELECT: solo channel 2 */
+    composer_button(&c, BTN_EDIT, 0, g_now);
+    CHECK(composer_audible_mask(&c) == 0x02);
+    turn(&c, ENC_K3, -1); /* solo off by knob */
+    CHECK(composer_audible_mask(&c) == 0x0E);
+    turn(&c, ENC_K2, -1); /* unmute channel 2 (not muted) stays audible */
+    CHECK(composer_audible_mask(&c) == 0x0E);
+    turn(&c, ENC_CURSOR, -1);
+    turn(&c, ENC_K2, -1); /* unmute channel 1 */
+    CHECK(composer_audible_mask(&c) == 0x0F);
+    turn(&c, ENC_K1, -3);
+    CHECK(s.instruments[0].vol == 11); /* 14 from the instrument page, minus 3 */
+    char *txt = write_text(&s);
+    CHECK(!contains(txt, "mute") && !contains(txt, "solo")); /* never saved */
+    bax_free(txt);
+
+    CHECK(idempotent(&s, "controller session"));
+    dump_song(&s, "controller_session");
+    bax_song_free(&s);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Compile after edit                                                        */
+/* ------------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------------ */
+/* Grid and screens                                                          */
+/* ------------------------------------------------------------------------ */
+
+static void row_text(const grid_t *g, int row, char *buf) {
+    for (int c = 0; c < GRID_COLS; c++) {
+        uint8_t ch = g->cell[row][c].ch;
+        buf[c] = ch >= 0x80 ? '#' : (char)ch;
+    }
+    buf[GRID_COLS] = '\0';
+}
+
+static int row_starts(const grid_t *g, int row, const char *prefix) {
+    char buf[GRID_COLS + 1];
+    row_text(g, row, buf);
+    return strncmp(buf, prefix, strlen(prefix)) == 0;
+}
+
+static int row_has(const grid_t *g, int row, const char *needle) {
+    char buf[GRID_COLS + 1];
+    row_text(g, row, buf);
+    return strstr(buf, needle) != NULL;
+}
+
+typedef struct {
+    int runs;
+    int cells;
+    int max_run;
+} flush_stats_t;
+
+static void count_run(void *ctx, int col, int row, const grid_cell_t *cells, int n) {
+    flush_stats_t *st = (flush_stats_t *)ctx;
+    (void)col;
+    (void)row;
+    (void)cells;
+    st->runs++;
+    st->cells += n;
+    if (n > st->max_run) st->max_run = n;
+}
+
+static void test_grid(void) {
+    static grid_t g, shown;
+    grid_clear(&g, GRID_ATTR(GC_WHITE, GC_BLACK));
+    CHECK(g.cell[0][0].ch == ' ' && g.cell[GRID_ROWS - 1][GRID_COLS - 1].ch == ' ');
+
+    /* Text folds to upper case and clips at the right edge; bad coordinates are ignored. */
+    CHECK(grid_text(&g, 20, 3, "abcdefgh", GRID_ATTR(GC_CYAN, GC_BLACK)) == GRID_COLS);
+    CHECK(g.cell[3][20].ch == 'A' && g.cell[3][23].ch == 'D');
+    grid_put(&g, -1, 0, 'X', 0);
+    grid_put(&g, GRID_COLS, 0, 'X', 0);
+    grid_put(&g, 0, GRID_ROWS, 'X', 0);
+    CHECK(g.cell[0][0].ch == ' ');
+    /* A character the font cannot draw becomes '?', never a blank gap. */
+    grid_put(&g, 0, 0, '|', 0);
+    grid_put(&g, 1, 0, '[', 0);
+    grid_put(&g, 2, 0, 0x01, 0);
+    CHECK(g.cell[0][0].ch == '?' && g.cell[0][1].ch == '?' && g.cell[0][2].ch == '?');
+    grid_put(&g, 0, 0, ' ', 0);
+    grid_put(&g, 1, 0, ' ', 0);
+    grid_put(&g, 2, 0, ' ', 0);
+
+    grid_field(&g, 0, 1, 6, "abcdefghij", GRID_ATTR(GC_WHITE, GC_BLACK));
+    CHECK(g.cell[1][5].ch == 'F' && g.cell[1][6].ch == ' ');
+    grid_field(&g, 0, 1, 6, "ab", GRID_ATTR(GC_WHITE, GC_BLACK));
+    CHECK(g.cell[1][1].ch == 'B' && g.cell[1][2].ch == ' ' && g.cell[1][5].ch == ' ');
+    grid_field_right(&g, 0, 2, 5, "12", GRID_ATTR(GC_WHITE, GC_BLACK));
+    CHECK(g.cell[2][3].ch == '1' && g.cell[2][4].ch == '2' && g.cell[2][0].ch == ' ');
+    grid_int(&g, 0, 2, 5, -7, GRID_ATTR(GC_WHITE, GC_BLACK));
+    CHECK(g.cell[2][3].ch == '-' && g.cell[2][4].ch == '7');
+
+    /* Horizontal bar: whole and half cells, clamped. */
+    grid_hbar(&g, 0, 4, 4, 5, 8, 1, 2); /* 5/8 of 4 cells = 2.5 -> two full + half */
+    CHECK(g.cell[4][0].ch == GCH_FULL && g.cell[4][1].ch == GCH_FULL && g.cell[4][2].ch == GCH_LHALF &&
+          g.cell[4][3].ch == GCH_SHADE);
+    grid_hbar(&g, 0, 4, 4, 99, 8, 1, 2);
+    CHECK(g.cell[4][3].ch == GCH_FULL);
+    grid_hbar(&g, 0, 4, 4, -3, 8, 1, 2);
+    CHECK(g.cell[4][0].ch == GCH_SHADE);
+
+    /* Flush: first flush sends the differences, a second sends nothing. */
+    memset(&shown, 0, sizeof(shown));
+    flush_stats_t st = { 0, 0, 0 };
+    int sent = grid_flush(&shown, &g, count_run, &st);
+    CHECK(sent == st.cells && st.cells > 0);
+    CHECK(grid_diff_count(&shown, &g) == 0);
+    memset(&st, 0, sizeof(st));
+    CHECK(grid_flush(&shown, &g, count_run, &st) == 0 && st.runs == 0);
+
+    /* One changed cell is one run of one cell; two cells 2 apart bridge into one run. */
+    g.cell[5][3].ch = 'Z';
+    memset(&st, 0, sizeof(st));
+    grid_flush(&shown, &g, count_run, &st);
+    CHECK(st.runs == 1 && st.cells == 1);
+    g.cell[6][3].ch = 'Z';
+    g.cell[6][5].ch = 'Z';
+    memset(&st, 0, sizeof(st));
+    grid_flush(&shown, &g, count_run, &st);
+    CHECK(st.runs == 1 && st.cells == 3);
+    g.cell[7][1].ch = 'Z';
+    g.cell[7][9].ch = 'Z';
+    memset(&st, 0, sizeof(st));
+    grid_flush(&shown, &g, count_run, &st);
+    CHECK(st.runs == 2 && st.cells == 2);
+    CHECK(st.max_run <= GRID_COLS);
+
+    char snap[GRID_COLS * GRID_ROWS + GRID_ROWS + 1];
+    grid_snapshot(&g, snap);
+    CHECK(strlen(snap) == (size_t)(GRID_COLS * GRID_ROWS + GRID_ROWS));
+}
+
+/* Every character a screen emits must have a glyph, or it would show as a blank gap. */
+static int undefined_glyphs(const grid_t *g) {
+    int bad = 0;
+    for (int r = 0; r < GRID_ROWS; r++) {
+        for (int c = 0; c < GRID_COLS; c++) {
+            if (!glyph_defined(g->cell[r][c].ch)) {
+                printf("  undefined glyph 0x%02X '%c' at col %d row %d\n", g->cell[r][c].ch,
+                       g->cell[r][c].ch >= 0x20 && g->cell[r][c].ch < 0x7F ? g->cell[r][c].ch : '?', c, r);
+                bad++;
+            }
+        }
+    }
+    return bad;
+}
+
+static void render(const composer_t *c, grid_t *g) {
+    screens_render(c, g, g_now);
+    CHECK(undefined_glyphs(g) == 0);
+}
+
+static void test_glyphs(void) {
+    int lit_a = 0, lit_space = 0;
+    for (int py = 0; py < GRID_CELL_H; py++) {
+        for (int px = 0; px < GRID_CELL_W; px++) {
+            lit_a += glyph_pixel('A', px, py);
+            lit_space += glyph_pixel(' ', px, py);
+        }
+    }
+    CHECK(lit_a >= 10 && lit_space == 0);
+    /* Text stays inside the 6x10 area centred in the cell, so neighbours never touch. */
+    for (int ch = 0x20; ch <= 0x5F; ch++) {
+        for (int py = 0; py < GRID_CELL_H; py++) {
+            for (int px = 0; px < GRID_CELL_W; px++) {
+                if (glyph_pixel((uint8_t)ch, px, py)) CHECK(px >= 2 && px < 8 && py >= 1 && py < 11);
+            }
+        }
+    }
+    /* Bars grow from the bottom: bar 8 fills the cell height, bar 1 only the lowest rows. */
+    CHECK(glyph_pixel(GCH_BAR8, 4, 0) && glyph_pixel(GCH_BAR8, 4, 11));
+    CHECK(!glyph_pixel(GCH_BAR1, 4, 0) && glyph_pixel(GCH_BAR1, 4, 11));
+    int prev = 0;
+    for (int b = GCH_BAR1; b <= GCH_BAR8; b++) {
+        int n = 0;
+        for (int py = 0; py < GRID_CELL_H; py++) n += glyph_pixel((uint8_t)b, 4, py);
+        CHECK(n > prev);
+        prev = n;
+    }
+    CHECK(glyph_pixel(GCH_FULL, 0, 0) && glyph_pixel(GCH_FULL, 9, 11));
+    CHECK(glyph_pixel(GCH_LHALF, 0, 6) && !glyph_pixel(GCH_LHALF, 9, 6));
+    CHECK(glyph_defined('A') && glyph_defined(' ') && glyph_defined(GCH_HOLD) && !glyph_defined(0x7F));
+    for (int ch = 'A'; ch <= 'Z'; ch++) CHECK(glyph_defined((uint8_t)ch));
+    for (int ch = '0'; ch <= '9'; ch++) CHECK(glyph_defined((uint8_t)ch));
+}
+
+static page_t page_of_int(int p) {
+    return (page_t)p;
+}
+
+static void test_screens(void) {
+    static grid_t g, shown;
+    bax_song_t s;
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    composer_t c;
+    composer_init(&c, &s);
+    g_now = 5000;
+
+    /* Every page renders its title, K1-K4 strip and hint, and every knob has a value. */
+    for (int inst = 0; inst < 4; inst++) {
+        c.inst = (int16_t)inst;
+        for (int p = 0; p < PG_COUNT; p++) {
+            nav_init(&c.nav);
+            if (p < SCREEN_COUNT) nav_goto(&c.nav, (screen_t)p);
+            else nav_open(&c.nav, (page_t)p);
+            CHECK(composer_page(&c) == (page_t)p);
+            render(&c, &g);
+            const char *title = nav_page_name((page_t)p);
+            CHECK(row_starts(&g, 0, title));
+            CHECK(g.cell[0][0].attr == GRID_ATTR(GC_WHITE, GC_BLUE));
+            for (int k = 0; k < 4; k++) {
+                char want[GRID_COLS + 1], got[GRID_COLS + 1];
+                snprintf(want, sizeof(want), "K%d ", k + 1);
+                CHECK(row_starts(&g, SCREEN_KNOB_FIRST_ROW + k, want));
+                const char *label = ctl_knob_label((page_t)p, k, composer_voice(&c));
+                row_text(&g, SCREEN_KNOB_FIRST_ROW + k, got);
+                CHECK(strncmp(got + 3, label, strlen(label) < 11 ? strlen(label) : 11) == 0);
+                char val[24];
+                screens_knob_value(&c, k, val, sizeof(val));
+                CHECK(val[0] != '\0');
+            }
+            CHECK(row_has(&g, SCREEN_MESSAGE_ROW, "HOLD HOME FOR HELP"));
+        }
+    }
+    c.inst = 0;
+
+    /* Known values on known pages. */
+    nav_init(&c.nav);
+    char v[24];
+    screens_knob_value(&c, 0, v, sizeof(v));
+    CHECK(strcmp(v, "120") == 0);
+    nav_goto(&c.nav, SCREEN_INSTRUMENT);
+    screens_knob_value(&c, 0, v, sizeof(v));
+    CHECK(strcmp(v, "50%") == 0);
+    screens_knob_value(&c, 2, v, sizeof(v));
+    CHECK(strcmp(v, "lead") == 0);
+    nav_goto(&c.nav, SCREEN_PATTERN);
+    screens_knob_value(&c, 0, v, sizeof(v));
+    CHECK(strcmp(v, ".") == 0);
+    screens_knob_value(&c, 2, v, sizeof(v));
+    CHECK(strcmp(v, "p1") == 0);
+
+    /* Pattern screen shows entered notes, holds, flags and the cursor. */
+    CHECK_ST(edit_pattern_set_note(&s, 0, 0, 60), EDIT_OK);
+    CHECK_ST(edit_pattern_set_note(&s, 0, 2, 64), EDIT_OK);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 2, 3), EDIT_OK);
+    CHECK_ST(edit_pattern_set_hold(&s, 0, 6), EDIT_OK);
+    c.step = 0;
+    render(&c, &g);
+    CHECK(g.cell[3][4].ch == 'C' && g.cell[3][5].ch == '4');
+    CHECK(g.cell[3][0].attr == GRID_ATTR(GC_BLACK, GC_YELLOW)); /* cursor row */
+    CHECK(g.cell[4][0].attr != GRID_ATTR(GC_BLACK, GC_YELLOW));
+    CHECK(g.cell[5][4].ch == 'E' && g.cell[5][5].ch == '4');
+    CHECK(g.cell[6][4].ch == GCH_HOLD && g.cell[7][4].ch == GCH_HOLD); /* the held part of the 3-step note */
+    CHECK(g.cell[9][4].ch == '-');                                    /* hold token */
+    CHECK(row_has(&g, 2, "P1 16 STEPS"));
+    CHECK(row_has(&g, 12, "STEP 1: NOTE C4 LEN 1"));
+    c.step = 2;
+    render(&c, &g);
+    CHECK(row_has(&g, 12, "STEP 3: NOTE E4 LEN 3"));
+    c.step = 9;
+    render(&c, &g);
+    CHECK(row_has(&g, 12, "STEP 10: REST") || row_has(&g, 12, "STEP 10: HOLD"));
+    /* The right-hand column holds steps 9..16. */
+    CHECK(g.cell[3][12].ch == ' ' && g.cell[3][14].ch == '9');
+
+    /* Append position on a full pattern is a new page. */
+    c.step = 16;
+    render(&c, &g);
+    CHECK(row_has(&g, 1, "PG 2/2"));
+    CHECK(row_has(&g, 12, "STEP 17: END"));
+    c.step = 0;
+
+    /* Instrument screens: envelope graph for pulse, wave graph for wave. */
+    c.inst = 0;
+    nav_goto(&c.nav, SCREEN_INSTRUMENT);
+    render(&c, &g);
+    CHECK(row_has(&g, 9, "ENVELOPE"));
+    CHECK(g.cell[11][0].ch >= GCH_BAR1 && g.cell[11][0].ch <= GCH_BAR8);
+    c.inst = 2;
+    render(&c, &g);
+    CHECK(row_has(&g, 9, "WAVE"));
+    CHECK(row_has(&g, 1, "WAVE"));
+    c.inst = 0;
+
+    /* Song screen: lanes, mute marker, playhead. */
+    nav_goto(&c.nav, SCREEN_SONG);
+    render(&c, &g);
+    CHECK(row_has(&g, 1, "BPM 120") && row_has(&g, 4, "LEAD") && row_has(&g, 4, "PULSE1"));
+    CHECK(row_has(&g, 8, "BASS") && row_has(&g, 8, "WAVE") && row_has(&g, 10, "HAT"));
+    CHECK(row_has(&g, 5, "S1"));
+    mix_toggle_mute(&c.mix, 1);
+    render(&c, &g);
+    CHECK(row_has(&g, 6, "MUTE"));
+    mix_reset(&c.mix);
+    composer_set_playhead(&c, 50, 100);
+    render(&c, &g);
+    int full = 0;
+    for (int col = 0; col < GRID_COLS; col++) full += g.cell[13][col].ch == GCH_FULL;
+    CHECK(full == 12);
+    c.play_total = 0;
+
+    /* Mix screen. */
+    nav_goto(&c.nav, SCREEN_MIX);
+    c.mix.solo = 1u << 2;
+    render(&c, &g);
+    CHECK(row_has(&g, 1, "NOT SAVED"));
+    CHECK(row_has(&g, 8, "SOLO"));
+    CHECK(row_has(&g, 4, "OFF"));
+    mix_reset(&c.mix);
+
+    /* Chain screen shows the tile text exactly as the song will be written. */
+    nav_goto(&c.nav, SCREEN_CHAIN);
+    CHECK_ST(edit_seq_set_oct(&s, 0, 0, 1), EDIT_OK);
+    render(&c, &g);
+    CHECK(row_has(&g, 3, "P1:OCT(1)"));
+    CHECK(row_has(&g, 12, "1 TILES"));
+
+    /* A refused pattern shows its reason, not a grid that cannot be edited. */
+    bax_song_t t;
+    bax_song_init(&t);
+    CHECK(parse_text("chip gameboy\nbpm 120\ninst a type=pulse1\npat p = C4 . . . | E4 . . .\nseq s = p\nchannel 1 => inst a seq s\n", &t));
+    composer_t c2;
+    composer_init(&c2, &t);
+    nav_goto(&c2.nav, SCREEN_PATTERN);
+    render(&c2, &g);
+    CHECK(edit_pattern_editable(&t, 0) != EDIT_OK);
+    {
+        char reason[GRID_COLS + 1];
+        snprintf(reason, sizeof(reason), "%s", edit_status_text(edit_pattern_editable(&t, 0)));
+        CHECK(row_starts(&g, 2, reason));
+    }
+    bax_song_free(&t);
+
+    /* Help card: every control of every page is described, ALGORITHM says unused. */
+    for (int p = 0; p < PG_COUNT; p++) {
+        nav_init(&c.nav);
+        if (p < SCREEN_COUNT) nav_goto(&c.nav, (screen_t)p);
+        else nav_open(&c.nav, (page_t)p);
+        c.nav.help = 1;
+        c.nav.home_down_at = 10000;
+        int found[CTL_HELP_LINES] = { 0 };
+        int algorithm = 0;
+        int cards = help_card_count(&c);
+        CHECK(cards >= 2 && cards <= 4);
+        for (int card = 0; card < cards; card++) {
+            screens_render(&c, &g, 10000u + (uint32_t)card * HELP_CARD_PAGE_MS);
+            char title[32];
+            snprintf(title, sizeof(title), "HELP: %s", nav_page_name((page_t)p));
+            CHECK(row_starts(&g, 0, title));
+            CHECK(row_has(&g, SCREEN_HELP_FOOT_ROW, "RELEASE HOME"));
+            for (int r = 1; r <= HELP_LINES_PER_CARD; r++) {
+                char row[GRID_COLS + 1];
+                row_text(&g, r, row);
+                for (int i = GRID_COLS - 1; i >= 0 && row[i] == ' '; i--) row[i] = '\0';
+                for (int line = 0; line < CTL_HELP_LINES; line++) {
+                    ctl_control_t ctl = ctl_help_control(line);
+                    if (strcmp(row, ctl_control_name(ctl)) != 0) continue;
+                    found[line]++;
+                    /* The job follows on the next one or two rows and nothing is cut. */
+                    const char *label = ctl_job(page_of_int(p), ctl).label;
+                    if (ctl.kind == CTL_ENCODER && ctl.index <= ENC_K4) {
+                        label = ctl_knob_label(page_of_int(p), ctl.index, composer_voice(&c));
+                    }
+                    char want[64], got1[GRID_COLS + 1], got2[GRID_COLS + 1];
+                    row_text(&g, r + 1, got1);
+                    row_text(&g, r + 2, got2);
+                    for (int i = GRID_COLS - 1; i >= 0 && got1[i] == ' '; i--) got1[i] = '\0';
+                    for (int i = GRID_COLS - 1; i >= 0 && got2[i] == ' '; i--) got2[i] = '\0';
+                    int two = got2[0] == ' ' && r + 2 <= HELP_LINES_PER_CARD;
+                    snprintf(want, sizeof(want), "%s%s%s", got1 + 1, two ? " " : "", two ? got2 + 1 : "");
+                    CHECK(strcmp(want, label) == 0);
+                    if (strcmp(label, "UNUSED ON GAME BOY") == 0) algorithm = 1;
+                }
+            }
+        }
+        for (int line = 0; line < CTL_HELP_LINES; line++) CHECK(found[line] == 1);
+        CHECK(algorithm);
+    }
+    c.nav.help = 0;
+
+    /* Dirty cells: a knob turn redraws a few cells, a page change redraws many. */
+    nav_init(&c.nav);
+    render(&c, &g);
+    memset(&shown, 0, sizeof(shown));
+    flush_stats_t st = { 0, 0, 0 };
+    grid_flush(&shown, &g, count_run, &st);
+    CHECK(st.cells > 100);
+    turn(&c, ENC_K1, 1); /* tempo */
+    render(&c, &g);
+    memset(&st, 0, sizeof(st));
+    grid_flush(&shown, &g, count_run, &st);
+    CHECK(st.cells > 0 && st.cells < 20);
+    nav_goto(&c.nav, SCREEN_MIX);
+    render(&c, &g);
+    memset(&st, 0, sizeof(st));
+    grid_flush(&shown, &g, count_run, &st);
+    CHECK(st.cells > 60);
+
+    /* Toast text reaches the message row and times out. */
+    nav_init(&c.nav);
+    press(&c, BTN_ALGORITHM);
+    render(&c, &g);
+    CHECK(row_has(&g, SCREEN_MESSAGE_ROW, "ALGORITHM: UNUSED ON"));
+    CHECK(row_has(&g, SCREEN_MESSAGE_ROW + 1, "GAME BOY")); /* wrapped at a word, nothing cut */
+    g_now += COMPOSER_TOAST_MS + 1;
+    render(&c, &g);
+    CHECK(row_has(&g, SCREEN_MESSAGE_ROW, "HOLD HOME FOR HELP"));
+
+    bax_song_free(&s);
+}
+
+static void test_compile(void) {
+    bax_song_t s;
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    gb_song_blob_t blob;
+    char err[128];
+    /* An empty song has nothing to play: it is refused, not crashed on. */
+    if (gb_blob_build(&s, 44118, &blob, err, sizeof(err))) {
+        CHECK(gb_stream_validate(&blob) != 0);
+        gb_blob_free(&blob);
+    }
+    CHECK_ST(edit_pattern_set_note(&s, 0, 0, 60), EDIT_OK);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 0, 4), EDIT_OK);
+    CHECK_ST(edit_pattern_set_note(&s, 0, 8, 67), EDIT_OK);
+    CHECK_ST(edit_pattern_set_note(&s, 1, 0, 64), EDIT_OK);
+    CHECK_ST(edit_pattern_set_note(&s, 2, 0, 36), EDIT_OK);
+    CHECK_ST(edit_pattern_set_note(&s, 3, 2, 60), EDIT_OK);
+    CHECK(gb_blob_build(&s, 44118, &blob, err, sizeof(err)));
+    CHECK(gb_stream_validate(&blob) == 0 && blob.event_count == 5);
+
+    /* Mix screen: the stream's channel mask (default = the exact offline mix). */
+    {
+        enum { BLOCKS = 120, BLK = 256 }; /* 0.7 s: past the hat's note-on at step 2 */
+        static gb_sample_t full[BLOCKS * BLK], one[BLOCKS * BLK], none[BLOCKS * BLK], mid[BLOCKS * BLK];
+        gb_stream_t st;
+        gb_stream_init(&st, &blob);
+        CHECK(st.chan_mask == 0x0Fu);
+        gb_stream_play(&st);
+        for (int b = 0; b < BLOCKS; b++) gb_stream_render_block(&st, full + b * BLK, BLK);
+
+        gb_stream_init(&st, &blob);
+        st.chan_mask = 0x01u;
+        gb_stream_play(&st);
+        for (int b = 0; b < BLOCKS; b++) gb_stream_render_block(&st, one + b * BLK, BLK);
+
+        gb_stream_init(&st, &blob);
+        st.chan_mask = 0x00u;
+        gb_stream_play(&st);
+        for (int b = 0; b < BLOCKS; b++) gb_stream_render_block(&st, none + b * BLK, BLK);
+
+        int nz_full = 0, nz_one = 0, nz_none = 0, differ = 0;
+        for (int i = 0; i < BLOCKS * BLK; i++) {
+            nz_full += full[i] != 0;
+            nz_one += one[i] != 0;
+            nz_none += none[i] != 0;
+            differ += full[i] != one[i];
+        }
+        CHECK(nz_full > 0 && nz_one > 0 && nz_one < nz_full + 1 && differ > 0);
+        CHECK(nz_none == 0);
+
+        /* Muting while playing cuts the sound at the next block; un-muting brings later notes back. */
+        gb_stream_init(&st, &blob);
+        gb_stream_play(&st);
+        for (int b = 0; b < 4; b++) gb_stream_render_block(&st, mid + b * BLK, BLK);
+        st.chan_mask = 0x00u;
+        for (int b = 4; b < 8; b++) gb_stream_render_block(&st, mid + b * BLK, BLK);
+        int nz_cut = 0;
+        for (int i = 4 * BLK; i < 8 * BLK; i++) nz_cut += mid[i] != 0;
+        CHECK(nz_cut == 0);
+        st.chan_mask = 0x0Fu;
+        for (int b = 8; b < BLOCKS; b++) gb_stream_render_block(&st, mid + b * BLK, BLK);
+        int nz_back = 0;
+        for (int i = 8 * BLK; i < BLOCKS * BLK; i++) nz_back += mid[i] != 0;
+        CHECK(nz_back > 0);
+        /* Blocks before the mute are identical to the unmuted render. */
+        CHECK(memcmp(mid, full, 4 * BLK * sizeof(gb_sample_t)) == 0);
+    }
+    gb_blob_free(&blob);
+    /* Editing the model changes what compiles. */
+    CHECK_ST(edit_set_bpm(&s, 60), EDIT_OK);
+    CHECK(gb_blob_build(&s, 44118, &blob, err, sizeof(err)));
+    uint32_t slow = blob.total_frames;
+    gb_blob_free(&blob);
+    CHECK_ST(edit_set_bpm(&s, 240), EDIT_OK);
+    CHECK(gb_blob_build(&s, 44118, &blob, err, sizeof(err)));
+    CHECK(blob.total_frames < slow);
+    gb_blob_free(&blob);
+    dump_song(&s, "four_channel_loop");
+    CHECK(idempotent(&s, "four channel loop"));
+    bax_song_free(&s);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Fixtures                                                                  */
+/* ------------------------------------------------------------------------ */
+
+static char *read_file(const char *path) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return NULL;
+    fseek(fp, 0, SEEK_END);
+    long sz = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    char *buf = (char *)malloc((size_t)sz + 1);
+    size_t rd = fread(buf, 1, (size_t)sz, fp);
+    fclose(fp);
+    buf[rd] = '\0';
+    return buf;
+}
+
+static void test_fixture(const char *path, int *editable, int *refused, int *songs) {
+    char *text = read_file(path);
+    if (!text) {
+        printf("FAIL: cannot read %s\n", path);
+        g_fail++;
+        return;
+    }
+    bax_song_t s;
+    bax_error_t err;
+    if (!bax_song_parse(text, strlen(text), &s, &err)) {
+        free(text);
+        return; /* a refused fixture is the parser's business (engine tests) */
+    }
+    free(text);
+    (*songs)++;
+
+    for (size_t p = 0; p < s.pattern_count; p++) {
+        char *before = write_text(&s);
+        edit_status_t ed = edit_pattern_editable(&s, p);
+        if (ed == EDIT_OK) {
+            (*editable)++;
+            size_t total = total_steps(&s, p);
+            if (total > 0) {
+                int midi = 60;
+                edit_status_t st = edit_pattern_set_note(&s, p, 0, midi);
+                if (st != EDIT_OK) {
+                    printf("FAIL %s pattern %s: set_note -> %s\n", path, s.patterns[p].name, edit_status_text(st));
+                    g_fail++;
+                }
+            }
+            edit_status_t st = edit_pattern_resize(&s, p, total + 1);
+            if (total + 1 <= EDIT_PAT_MAX_STEPS && st != EDIT_OK) {
+                printf("FAIL %s pattern %s: resize -> %s\n", path, s.patterns[p].name, edit_status_text(st));
+                g_fail++;
+            }
+        } else {
+            (*refused)++;
+            CHECK(ed == EDIT_PAT_SYNTAX || ed == EDIT_PAT_TOKEN);
+            CHECK_ST(edit_pattern_set_note(&s, p, 0, 60), ed);
+            char *after = write_text(&s);
+            if (strcmp(before, after) != 0) {
+                printf("FAIL %s pattern %s: refused edit changed the song\n", path, s.patterns[p].name);
+                g_fail++;
+            }
+            bax_free(after);
+        }
+        bax_free(before);
+    }
+    for (size_t q = 0; q < s.sequence_count; q++) {
+        if (s.sequences[q].item_count == 0) continue;
+        int has_repeat = strchr(s.sequences[q].items[0].raw, '*') != NULL;
+        edit_status_t st = edit_seq_set_oct(&s, q, 0, 1);
+        if (st != (has_repeat ? EDIT_SEQ_REPEAT : EDIT_OK)) {
+            printf("FAIL %s seq %s: set_oct -> %s\n", path, s.sequences[q].name, edit_status_text(st));
+            g_fail++;
+        }
+    }
+    for (size_t i = 0; i < s.instrument_count; i++) edit_inst_adjust(&s, i, IP_VOL, 0, -1);
+    edit_adjust_bpm(&s, 1);
+    int ok = idempotent(&s, path);
+    (void)ok;
+    bax_song_free(&s);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Memory pressure                                                           */
+/* ------------------------------------------------------------------------ */
+
+static void test_oom(void) {
+    static uint64_t pool[8192]; /* 64 KiB, 8-byte aligned */
+    int refused_runs = 0;
+    for (size_t kb = 1; kb <= 40; kb++) {
+        CHECK(bax_mem_use_pool(pool, kb * 1024));
+        bax_song_t s;
+        bax_song_init(&s);
+        edit_status_t st = edit_new_song(&s);
+        if (st != EDIT_OK) {
+            CHECK(st == EDIT_NOMEM);
+            refused_runs++;
+        }
+        /* Keep editing under pressure: every outcome is OK or a named refusal. */
+        for (size_t i = 0; i < s.pattern_count; i++) {
+            edit_status_t e = edit_pattern_set_note(&s, i, 0, 60);
+            CHECK(e == EDIT_OK || e == EDIT_NOMEM);
+            e = edit_pattern_resize(&s, i, 40);
+            CHECK(e == EDIT_OK || e == EDIT_NOMEM);
+            e = edit_seq_insert(&s, i < s.sequence_count ? i : 0, 0, i);
+            CHECK(e == EDIT_OK || e == EDIT_NOMEM || e == EDIT_NOT_FOUND);
+        }
+        size_t vi;
+        edit_status_t e = edit_effect_new(&s, BAX_EFFECT_VIBRATO, &vi);
+        CHECK(e == EDIT_OK || e == EDIT_NOMEM);
+        /* The model always stays writable. */
+        static char buf[64 * 1024];
+        size_t len;
+        CHECK(bax_song_write(&s, buf, sizeof(buf), &len));
+        bax_song_free(&s);
+        CHECK(bax_mem_live_blocks() == 0);
+        CHECK(bax_mem_use_libc());
+    }
+    CHECK(refused_runs > 0); /* the sweep really hit exhaustion */
+}
+
+/* ------------------------------------------------------------------------ */
+
+/* `test_composer --screens`: print every page as text (used for docs/ui/screens.md). */
+static int print_screens(void) {
+    static grid_t g;
+    bax_song_t s;
+    bax_song_init(&s);
+    if (edit_new_song(&s) != EDIT_OK) return 1;
+    composer_t c;
+    composer_init(&c, &s);
+    g_now = 1000;
+    static const int notes[] = { 60, 64, 67, 72 };
+    for (int i = 0; i < 4; i++) edit_pattern_set_note(&s, 0, (size_t)i * 4, notes[i]);
+    edit_pattern_set_duration(&s, 0, 4, 2);
+    edit_pattern_set_effect(&s, 0, 0, "");
+    size_t e;
+    edit_effect_new(&s, BAX_EFFECT_VIBRATO, &e);
+    edit_effect_new(&s, BAX_EFFECT_ARPEGGIO, &e);
+    edit_seq_insert(&s, 0, 1, 1);
+    edit_seq_set_oct(&s, 0, 1, -1);
+    c.step = 4;
+    c.vib_eff = (int16_t)edit_effect_nth(&s, BAX_EFFECT_VIBRATO, 0);
+    c.arp_eff = (int16_t)edit_effect_nth(&s, BAX_EFFECT_ARPEGGIO, 0);
+    c.mix.mute = 1u << 3;
+    composer_set_playhead(&c, 30, 100);
+    for (int p = 0; p < PG_COUNT; p++) {
+        nav_init(&c.nav);
+        c.inst = (p == PG_ENV) ? 2 : 0;
+        if (p < SCREEN_COUNT) nav_goto(&c.nav, (screen_t)p);
+        else nav_open(&c.nav, (page_t)p);
+        screens_render(&c, &g, g_now);
+        char snap[GRID_COLS * GRID_ROWS + GRID_ROWS + 1];
+        grid_snapshot(&g, snap);
+        printf("[%s]\n+------------------------+\n", nav_page_name((page_t)p));
+        for (int r = 0; r < GRID_ROWS; r++) printf("|%.*s|\n", GRID_COLS, snap + r * (GRID_COLS + 1));
+        printf("+------------------------+\n\n");
+    }
+    nav_init(&c.nav);
+    nav_goto(&c.nav, SCREEN_PATTERN);
+    c.nav.help = 1;
+    c.nav.home_down_at = 1000;
+    for (int card = 0; card < help_card_count(&c); card++) {
+        screens_render(&c, &g, 1000u + (uint32_t)card * HELP_CARD_PAGE_MS);
+        char snap[GRID_COLS * GRID_ROWS + GRID_ROWS + 1];
+        grid_snapshot(&g, snap);
+        printf("[HELP card %d]\n+------------------------+\n", card + 1);
+        for (int r = 0; r < GRID_ROWS; r++) printf("|%.*s|\n", GRID_COLS, snap + r * (GRID_COLS + 1));
+        printf("+------------------------+\n\n");
+    }
+    bax_song_free(&s);
+    return 0;
+}
+
+/* `test_composer --matrix`: print the control table as markdown (docs/ui/controls-matrix.md). */
+static int print_matrix(void) {
+    printf("# Controls matrix (feature 005)\n\n");
+    printf("Generated from `host/composer/controls.c` by `host/tests/composer/test_composer --matrix`\n");
+    printf("(`make controls-matrix`). Do not edit by hand: change `controls.c` and regenerate.\n");
+    printf("`tools/test-composer` checks that every control has a job (or an explicit \"unused here\")\n");
+    printf("on every page.\n\n");
+    printf("**Hardware status:** only raw ids 0 (OCT-), 1 (OCT+) and 12 (PLAY) are known. The other\n");
+    printf("button ids are unidentified until task T034 (`docs/hardware/checklist-005.md`), so those\n");
+    printf("buttons cannot yet be pressed on the device. This table is the design, not a hardware result.\n\n");
+    printf("## Raw button ids\n\n| raw id | button |\n|---|---|\n");
+    for (int i = 0; i < CTL_RAW_BUTTONS; i++) {
+        ctl_button_t b = ctl_button_from_raw(i);
+        printf("| %d | %s |\n", i, b == BTN_NONE ? "unidentified (T034)" : ctl_button_name(b));
+    }
+    printf("\n## Encoders\n\n| id | role |\n|---|---|\n");
+    for (int e = 0; e < ENC_COUNT; e++) {
+        ctl_control_t k = { CTL_ENCODER, (uint8_t)e };
+        printf("| %d | %s |\n", e, ctl_control_name(k));
+    }
+    for (int p = 0; p < PG_COUNT; p++) {
+        printf("\n## %s\n\n| control | job |\n|---|---|\n", nav_page_name((page_t)p));
+        for (int l = 0; l < CTL_HELP_LINES; l++) {
+            ctl_control_t k = ctl_help_control(l);
+            ctl_job_t j = ctl_job((page_t)p, k);
+            printf("| %s | %s%s |\n", ctl_control_name(k), j.label, j.unused ? " (unused here)" : "");
+        }
+        printf("\nK1-K4 labels: ");
+        int voice = (p == PG_INSTRUMENT || p == PG_ENV) ? BAX_VOICE_PULSE1 : 0;
+        for (int k = 0; k < 4; k++) printf("%s%s", k ? ", " : "", ctl_knob_label((page_t)p, k, voice));
+        printf(p == PG_INSTRUMENT || p == PG_ENV ? " (pulse voice)\n" : "\n");
+    }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    int first = 1;
+    if (argc >= 2 && strcmp(argv[1], "--matrix") == 0) return print_matrix();
+    if (argc >= 2 && strcmp(argv[1], "--screens") == 0) return print_screens();
+    if (argc >= 3 && strcmp(argv[1], "--out") == 0) {
+        g_out_dir = argv[2];
+        first = 3;
+    }
+
+    test_steps();
+    test_nav();
+    test_controls();
+    test_edit_song();
+    test_edit_instruments();
+    test_edit_effects();
+    test_edit_patterns();
+    test_edit_sequences();
+    test_mix();
+    test_controller();
+    test_grid();
+    test_glyphs();
+    test_screens();
+    test_compile();
+    test_oom();
+
+    int editable = 0, refused = 0, songs = 0;
+    for (int i = first; i < argc; i++) test_fixture(argv[i], &editable, &refused, &songs);
+    if (argc > first) {
+        printf("fixtures: %d songs, %d patterns editable, %d refused with a named reason\n", songs, editable, refused);
+    }
+
+    if (g_fail) {
+        printf("FAIL: %d of %d composer checks failed\n", g_fail, g_checks);
+        return 1;
+    }
+    printf("PASS: %d composer checks\n", g_checks);
+    return 0;
+}

@@ -2,10 +2,10 @@
 title: "Graphical composer"
 id: 5
 slug: "graphical-composer"
-status: draft
+status: in-progress
 authors: ["kadraman"]
 created: 2026-11-11
-updated: 2026-11-11
+updated: 2026-11-29
 issue: "https://github.com/kadraman/beatbax-fm1/issues/5"
 area: ui
 ---
@@ -94,12 +94,36 @@ The 240×240 panel cannot host a comfortable `.bax` source editor. Users need mu
 ## Assumptions
 
 - Features 002–004 are available for model + render + play.
+- Feature 009 provides the on-device song engine (see D7).
 - SAVE/REC full behavior arrives in 006/007; 005 still labels controls.
+
+## Decisions (resolved 2026-11-29)
+
+- **D1 — Navigation**: Song is home. SEQ cycles Song → Pattern → Chain → Instrument → Mix → Song. HOME backs out one level; from a top-level screen it returns to Song. Hold HOME shows the help card.
+- **D2 — Panel map**: Only OCT- (id 0), OCT+ (id 1) and PLAY (id 12) are known today. The device reports 14 button ids; this spec names 17 labels. The id→label table lives in `controls_map.c` as data. Filling it is a hardware task (T034). Any label that does not exist on the device is a spec error, to be fixed when T034 runs.
+- **D3 — Encoders**: Felucca reports 7. K1–K4 are encoder ids 0–3 (confirm in T034). Encoders 4–6: cursor move, page/scroll, and fine/coarse value step.
+- **D4 — Parameter buttons** (Game Boy only):
+
+  | Button | Job |
+  |--------|-----|
+  | PRESETS | Open the instrument list |
+  | SELECT | Pick/confirm the highlighted item |
+  | ALGORITHM | Unused on Game Boy: on-screen response |
+  | ENV | Envelope page of the current instrument |
+  | LFO | Vibrato effect page |
+  | FX | Named-effect picker |
+  | ARP | Arpeggio effect page |
+  | SCL | Song scale root/mode page |
+  | GLO | Song-level page (tempo, steps per bar) |
+
+  A button with no meaning on the current screen shows an on-screen unused response.
+- **D5 — Mix**: `.bax` has no mute/solo/level directive in the supported subset, and syntax MUST NOT be invented. Mute and solo are transient monitoring state: never saved, clearly shown on screen. Levels edit only existing data: the channel's instrument volume (`vol=` on a pulse or noise instrument; on a wave instrument the wave volume, which the BeatBax oracle accepts only as 0, 25, 50 or 100 percent). Sequence `:vol(n)` overrides are **not** used: `beatbax verify` rejects them, so the composer does not write them and the Chain page uses `:oct(N)` for per-tile transposition only.
+- **D6 — Testability**: The composer core (navigation state machine, control-map dispatch, step math, model edit operations) is portable C with no LCD or Felucca dependency. It is unit-tested on the host. Edits MUST round-trip through the canonical writer.
+- **D7 — Dependency**: Feature 009 (on-device song engine) MUST be at least `in-progress` before on-device edit code is flashed. It owns the fixed-capacity model, parser, compiler and writer that 005 mutates.
 
 ## Open questions
 
-- Exact SEQ cycle order and whether Song is home.
-- Mapping table for PRESETS/ENV/LFO/FX/ARP to Game Boy macros — freeze in plan/research.
+- Pool and stack budget for the composer on top of 009's measured numbers — settle in the plan once 009 T043 reports them.
 
 ## References
 

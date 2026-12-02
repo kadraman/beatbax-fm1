@@ -1,0 +1,87 @@
+# Hardware checklist — feature 005 graphical composer
+
+Record results before marking `specs/features/005-graphical-composer/` **complete**.
+Rows 1-6 are host/build checks that were run. **Rows 7-24 need a real FM-1 and have not been run.**
+Do not tick a row without running it.
+
+Image: `make build-composer` (WSL) -> `firmware/app/build/beatbax-fm1-005-composer.bin`, then package with
+the same Felucca OTA step as the player (see [`firmware/README.md`](../../firmware/README.md)). The image
+starts on the Song screen with an empty four-channel Game Boy song (`edit_new_song`). Loading and saving
+songs is feature 006; this image does **not** persist anything.
+
+**Read this first.** Only three of the 14 button ids are known: 0 = OCT-, 1 = OCT+, 12 = PLAY. Every other
+button is unidentified until row 8, and pressing one shows `BUTTON n: NOT MAPPED YET`. Until the mapping
+is filled in `host/composer/controls.c` (`ctl_raw_button_map`), SEQ and HOME cannot be used on the device,
+so only the Song screen and PLAY are reachable. Row 8 is therefore the first thing to do.
+
+| # | Check | Pass / Fail | Notes |
+|---|--------|-------------|-------|
+| 1 | `make test-composer` passes (nav, controls table total, step math, edit ops, grid/glyph/screen rendering, chan-mask streaming) | PASS (host) | 5,613 checks |
+| 2 | Every song written by the composer is accepted by `beatbax verify` with no warnings | PASS (host) | 46 generated songs; part of `make test-composer` |
+| 3 | `make test-engine` golden fingerprints unchanged after the `chan_mask` change in `gb_stream` | PASS (host) | |
+| 4 | `make build-composer` compiles and links with pinned pi32 clang, no warnings | PASS (build) | `.text` 0x49E08 B, `.ram_text` 0x341C of 0x6000 B |
+| 5 | RAM fit: `.bss` ends below the 96 KB region | PASS (build) | 68 KiB pool; 5,124 B left. Real songs need more than this (below) |
+| 6 | `make build-selftest` and the player image still link | PASS (build) | |
+| 7 | Composer image installs and boots to the Song screen (five boot-stage segments lit, then the grid) | | |
+| 8 | **Identify the 14 button ids** (T034): press every button, read `BUTTON n` on screen, record the label. Fill `ctl_raw_button_map`; fix any spec label that does not exist on the device | | See the table below |
+| 9 | K1-K4 = encoder ids 0-3 (turn each: the matching knob strip value changes); encoders 4-6 = cursor / page / fine-coarse | | |
+| 10 | Panel colours and text readable at all 24 x 20 cells; no wrong-colour or shifted cells; `GC_DIM` and `GC_GREY` are distinguishable | | Check the title bar, cursor, muted and playing colours |
+| 11 | Redraw cost: turning a knob on the Pattern screen does not stall audio or key scanning | | Expect dirty-run updates only |
+| 12 | SEQ cycles Song > Pattern > Chain > Instrument > Mix > Song; HOME goes back; holding HOME shows the help card and cards cycle every 2 s | | |
+| 13 | Pattern screen: note keys write notes at the cursor and advance; the key audition sounds for each instrument type (pulse, wave, noise) | | |
+| 14 | Instrument screens: duty, envelope, sweep, wave drawing (ENV page on a wave instrument), noise width; each change is heard on the next audition | | |
+| 15 | PLAY compiles and plays the edited song. Record compile time for a small and a large pattern set: ______ s / ______ s | | The peak pass renders the whole song; the screen shows `COMPILING...` and the watchdog is fed from the timer IRQ |
+| 16 | PLAY while playing stops and rewinds; the playhead on the Song screen follows | | |
+| 17 | Mix: mute and solo take effect during playback within one audio block; they are **not** saved (the model is unchanged) | | A long held note on a muted channel must stop, not ring on |
+| 18 | MASTER pot changes level; it does not change the song | | Same taper as the player |
+| 19 | OCT-/OCT+ shift the note keys and the audition; EDIT held modifies the key action as documented in the help card | | |
+| 20 | Unused controls show the on-screen "UNUSED" message (ALGORITHM, and others per `docs/ui/controls-matrix.md`); SAVE and REC show a labeled stub, not silence | | SAVE is 006, REC is 007 |
+| 21 | **Callback budget re-measured** with the composer running: song playing plus a held audition note plus panel redraws (`MAX` readout in a `GB_DEBUG_CAPTURE` build). Baselines: player 1409 us of 2901 us | | The mixer is now a call (009) and the callback does more work (audition note, `chan_mask`) |
+| 22 | Pool: build a song until a pattern edit or PLAY is refused with a named out-of-memory message. Record the song size reached: ______ | | The 68 KiB pool is a placeholder; real songs need 93-241 KB (see feature 009 sign-off) |
+| 23 | Hold PLAY at power-on still enters ROM download mode; reinstall of the 004 player or stock firmware succeeds | | See [`recovery.md`](recovery.md) |
+| 24 | USB-MIDI enumerates and OTA update from the host still works from the composer image | | |
+
+## Button identification (row 8)
+
+| raw id | label on the device | notes |
+|---|---|---|
+| 0 | OCT- | known |
+| 1 | OCT+ | known |
+| 2 | | |
+| 3 | | |
+| 4 | | |
+| 5 | | |
+| 6 | | |
+| 7 | | |
+| 8 | | |
+| 9 | | |
+| 10 | | |
+| 11 | | |
+| 12 | PLAY | known |
+| 13 | | |
+
+Spec buttons still to place: SEQ, HOME, PRESETS, SELECT, ALGORITHM, ENV, LFO, FX, ARP, SCL, GLO, EDIT,
+REC, SAVE (14 names for 11 free ids, so at least three spec labels may not exist on the device; if so,
+note which and what replaces them).
+
+## Open questions for sign-off
+
+- The engine pool (row 22). The linker leaves about 72 KiB of the 96 KB RAM region after the image's own
+  state, but real songs need 93-241 KB on the host. This needs a decision (slimmer model, more validated
+  RAM, or both) recorded in [`../engine.md`](../engine.md).
+- Compile latency on device (row 15) is unmeasured. A long song can take seconds.
+
+## Session log
+
+- Date:
+- Operator:
+- Device serial / notes (flash `0x856014` or `0xB36014`):
+- Toolchain path / version:
+- Felucca pin / BSP SHA:
+- Image / package hash:
+
+## Sign-off
+
+- [ ] All required rows passed.
+- [ ] `docs/ui/controls-matrix.md` regenerated after row 8 and reviewed on hardware (T033).
+- [ ] Results linked from the feature issue or PR (issue #5).
