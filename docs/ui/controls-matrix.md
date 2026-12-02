@@ -5,9 +5,8 @@ Generated from `host/composer/controls.c` by `host/tests/composer/test_composer 
 `tools/test-composer` checks that every control has a job (or an explicit "unused here")
 on every page.
 
-**Hardware status:** only raw ids 0 (OCT-), 1 (OCT+) and 12 (PLAY) are known. The other
-button ids are unidentified until task T034 (`docs/hardware/checklist-005.md`), so those
-buttons cannot yet be pressed on the device. This table is the design, not a hardware result.
+**Hardware status:** all 14 raw ids are identified (T034, verified on a real FM-1).
+The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the device.
 
 ## Raw button ids
 
@@ -15,18 +14,18 @@ buttons cannot yet be pressed on the device. This table is the design, not a har
 |---|---|
 | 0 | OCT- |
 | 1 | OCT+ |
-| 2 | unidentified (T034) |
-| 3 | unidentified (T034) |
-| 4 | unidentified (T034) |
-| 5 | unidentified (T034) |
-| 6 | unidentified (T034) |
-| 7 | unidentified (T034) |
-| 8 | unidentified (T034) |
-| 9 | unidentified (T034) |
-| 10 | unidentified (T034) |
-| 11 | unidentified (T034) |
+| 2 | FX |
+| 3 | SELECT |
+| 4 | ENV |
+| 5 | LFO |
+| 6 | EDIT |
+| 7 | GLO |
+| 8 | HOME |
+| 9 | SAVE |
+| 10 | ARP |
+| 11 | SEQ |
 | 12 | PLAY |
-| 13 | unidentified (T034) |
+| 13 | REC |
 
 ## Encoders
 
@@ -46,14 +45,11 @@ buttons cannot yet be pressed on the device. This table is the design, not a har
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | OPEN CHANNEL IN PATTERN |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -79,14 +75,11 @@ K1-K4 labels: TEMPO, STEPS/BAR, CHANNEL, INSTRUMENT
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | CLEAR STEP |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -112,14 +105,11 @@ K1-K4 labels: NOTE, LENGTH, PATTERN, EFFECT
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | ADD TILE |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -145,14 +135,11 @@ K1-K4 labels: PATTERN, OCTAVE, SEQUENCE, CHANNEL
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | USE FOR CHANNEL |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -178,14 +165,11 @@ K1-K4 labels: DUTY, VOLUME, INSTRUMENT, LENGTH (pulse voice)
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | MUTE (EDIT: SOLO) |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -211,14 +195,11 @@ K1-K4 labels: LEVEL, MUTE, SOLO, CHANNEL
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | USE FOR CHANNEL |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -244,14 +225,11 @@ K1-K4 labels: INSTRUMENT, DUTY, VOLUME, CHANNEL
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | NEXT WAVE PRESET (WAVE) |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -277,14 +255,11 @@ K1-K4 labels: LEVEL, DIRECTION, PERIOD, INSTRUMENT (pulse voice)
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | NEW VIBRATO |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -310,14 +285,11 @@ K1-K4 labels: DEPTH, RATE, WAVEFORM, EFFECT
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | APPLY EFFECT |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -343,14 +315,11 @@ K1-K4 labels: EFFECT, STEP, PATTERN, NOTE
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | NEW ARPEGGIO |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -376,14 +345,11 @@ K1-K4 labels: SEMI 1, SEMI 2, SEMI 3, EFFECT
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | SCALE ON / OFF |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
@@ -409,14 +375,11 @@ K1-K4 labels: ROOT, MODE, TEMPO, STEPS/BAR
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| PRESETS | INSTRUMENT LIST |
 | SELECT | UNUSED HERE (unused here) |
-| ALGORITHM | UNUSED ON GAME BOY (unused here) |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
 | ARP | ARPEGGIO PAGE |
-| SCL | SCALE PAGE |
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |

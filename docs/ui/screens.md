@@ -293,12 +293,8 @@
 | NEXT SCREEN            |
 |HOME                    |
 | BACK (HOLD: HELP)      |
-|PRESETS                 |
-| INSTRUMENT LIST        |
 |SELECT                  |
 | CLEAR STEP             |
-|ALGORITHM               |
-| UNUSED ON GAME BOY     |
 |ENV                     |
 | ENVELOPE PAGE          |
 |LFO                     |
@@ -307,18 +303,16 @@
 | EFFECT PICKER          |
 |ARP                     |
 | ARPEGGIO PAGE          |
+|GLO                     |
+| SONG SETTINGS PAGE     |
+|OCT-                    |
+| OCTAVE DOWN            |
 |1/3  RELEASE HOME       |
 +------------------------+
 
 [HELP card 2]
 +------------------------+
 |HELP: PATTERN           |
-|SCL                     |
-| SCALE PAGE             |
-|GLO                     |
-| SONG SETTINGS PAGE     |
-|OCT-                    |
-| OCTAVE DOWN            |
 |OCT+                    |
 | OCTAVE UP              |
 |EDIT                    |
@@ -330,6 +324,12 @@
 | REC (NOT YET: 007)     |
 |SAVE                    |
 | SAVE (NOT YET: 006)    |
+|K1                      |
+| NOTE                   |
+|K2                      |
+| LENGTH                 |
+|K3                      |
+| PATTERN                |
 |                        |
 |2/3  RELEASE HOME       |
 +------------------------+
@@ -337,12 +337,6 @@
 [HELP card 3]
 +------------------------+
 |HELP: PATTERN           |
-|K1                      |
-| NOTE                   |
-|K2                      |
-| LENGTH                 |
-|K3                      |
-| PATTERN                |
 |K4                      |
 | EFFECT                 |
 |CURSOR                  |
@@ -355,6 +349,12 @@
 | ENTER NOTE + AUDITION  |
 |MASTER                  |
 | OUTPUT LEVEL           |
+|                        |
+|                        |
+|                        |
+|                        |
+|                        |
+|                        |
 |3/3  RELEASE HOME       |
 +------------------------+
 

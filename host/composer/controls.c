@@ -18,26 +18,25 @@
 #include "bax_libc.h"
 
 /*
- * D2: the raw-id table. Only OCT- (0), OCT+ (1) and PLAY (12) are identified.
- * Filling in the other ids is hardware task T034: press each button on a real
- * FM-1 with the diagnostic screen and record its id here. Until then those
- * ids produce an on-screen "not mapped yet" response, never silence.
+ * D2: the raw-id table, filled by hardware task T034 (verified on a real FM-1).
+ * The device has 14 buttons; this spec names 17 logical buttons, so PRESETS,
+ * ALGORITHM and SCL do not exist on the panel (see spec D2/D4).
  */
 const int8_t ctl_raw_button_map[CTL_RAW_BUTTONS] = {
     /* 0 */ BTN_OCT_DOWN,
     /* 1 */ BTN_OCT_UP,
-    /* 2 */ BTN_NONE,
-    /* 3 */ BTN_NONE,
-    /* 4 */ BTN_NONE,
-    /* 5 */ BTN_NONE,
-    /* 6 */ BTN_NONE,
-    /* 7 */ BTN_NONE,
-    /* 8 */ BTN_NONE,
-    /* 9 */ BTN_NONE,
-    /* 10 */ BTN_NONE,
-    /* 11 */ BTN_NONE,
+    /* 2 */ BTN_FX,
+    /* 3 */ BTN_SELECT,
+    /* 4 */ BTN_ENV,
+    /* 5 */ BTN_LFO,
+    /* 6 */ BTN_EDIT,
+    /* 7 */ BTN_GLO,
+    /* 8 */ BTN_HOME,
+    /* 9 */ BTN_SAVE,
+    /* 10 */ BTN_ARP,
+    /* 11 */ BTN_SEQ,
     /* 12 */ BTN_PLAY,
-    /* 13 */ BTN_NONE,
+    /* 13 */ BTN_REC,
 };
 
 ctl_button_t ctl_button_from_raw(int raw_id) {
@@ -46,7 +45,7 @@ ctl_button_t ctl_button_from_raw(int raw_id) {
 }
 
 static const char *const k_button_names[BTN_COUNT] = {
-    "SEQ", "HOME", "PRESETS", "SELECT", "ALGORITHM", "ENV", "LFO", "FX", "ARP", "SCL", "GLO",
+    "SEQ", "HOME", "SELECT", "ENV", "LFO", "FX", "ARP", "GLO",
     "OCT-", "OCT+", "EDIT", "PLAY", "REC", "SAVE"
 };
 
@@ -154,14 +153,11 @@ ctl_job_t ctl_job(page_t page, ctl_control_t c) {
             switch ((ctl_button_t)c.index) {
                 case BTN_SEQ: s = "NEXT SCREEN"; break;
                 case BTN_HOME: s = "BACK (HOLD: HELP)"; break;
-                case BTN_PRESETS: s = "INSTRUMENT LIST"; break;
                 case BTN_SELECT: s = k_select[page]; break;
-                case BTN_ALGORITHM: j.label = "UNUSED ON GAME BOY"; return j;
                 case BTN_ENV: s = "ENVELOPE PAGE"; break;
                 case BTN_LFO: s = "VIBRATO PAGE"; break;
                 case BTN_FX: s = "EFFECT PICKER"; break;
                 case BTN_ARP: s = "ARPEGGIO PAGE"; break;
-                case BTN_SCL: s = "SCALE PAGE"; break;
                 case BTN_GLO: s = "SONG SETTINGS PAGE"; break;
                 case BTN_OCT_DOWN: s = "OCTAVE DOWN"; break;
                 case BTN_OCT_UP: s = "OCTAVE UP"; break;
@@ -201,9 +197,5 @@ ctl_job_t ctl_job(page_t page, ctl_control_t c) {
 
 void ctl_unused_text(page_t page, ctl_control_t control, char *buf, int cap) {
     ctl_job_t j = ctl_job(page, control);
-    if (control.kind == CTL_BUTTON && control.index == BTN_ALGORITHM) {
-        bax_snprintf(buf, (size_t)cap, "ALGORITHM: UNUSED ON GAME BOY");
-    } else {
-        bax_snprintf(buf, (size_t)cap, "%s: %s", ctl_control_name(control), j.label);
-    }
+    bax_snprintf(buf, (size_t)cap, "%s: %s", ctl_control_name(control), j.label);
 }

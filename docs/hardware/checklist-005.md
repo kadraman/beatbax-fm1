@@ -9,10 +9,9 @@ the same Felucca OTA step as the player (see [`firmware/README.md`](../../firmwa
 starts on the Song screen with an empty four-channel Game Boy song (`edit_new_song`). Loading and saving
 songs is feature 006; this image does **not** persist anything.
 
-**Read this first.** Only three of the 14 button ids are known: 0 = OCT-, 1 = OCT+, 12 = PLAY. Every other
-button is unidentified until row 8, and pressing one shows `BUTTON n: NOT MAPPED YET`. Until the mapping
-is filled in `host/composer/controls.c` (`ctl_raw_button_map`), SEQ and HOME cannot be used on the device,
-so only the Song screen and PLAY are reachable. Row 8 is therefore the first thing to do.
+**Read this first.** All 14 button ids are identified (row 8, T034); `ctl_raw_button_map` is filled in
+`host/composer/controls.c`. The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the
+device and were removed. Rows 10-24 remain unrun (on-panel navigation/editing/audio/recovery checks).
 
 | # | Check | Pass / Fail | Notes |
 |---|--------|-------------|-------|
@@ -23,8 +22,8 @@ so only the Song screen and PLAY are reachable. Row 8 is therefore the first thi
 | 5 | RAM fit: `.bss` ends below the 96 KB region | PASS (build) | 68 KiB pool; 5,124 B left. Real songs need more than this (below) |
 | 6 | `make build-selftest` and the player image still link | PASS (build) | |
 | 7 | Composer image installs and boots to the Song screen (five boot-stage segments lit, then the grid) | | |
-| 8 | **Identify the 14 button ids** (T034): press every button, read `BUTTON n` on screen, record the label. Fill `ctl_raw_button_map`; fix any spec label that does not exist on the device | | See the table below |
-| 9 | K1-K4 = encoder ids 0-3 (turn each: the matching knob strip value changes); encoders 4-6 = cursor / page / fine-coarse | | |
+| 8 | **Identify the 14 button ids** (T034): press every button, read `BUTTON n` on screen, record the label. Fill `ctl_raw_button_map`; fix any spec label that does not exist on the device | PASS | All 14 mapped (see table); PRESETS/ALGORITHM/SCL removed. |
+| 9 | K1-K4 = encoder ids 0-3 (turn each: the matching knob strip value changes); encoders 4-6 = cursor / page / fine-coarse | PASS | K1=SELECT knob, K2=unlabeled, K3=KNOB1, K4=KNOB2, cursor=KNOB3, page=KNOB4, fine=PRESETS knob. |
 | 10 | Panel colours and text readable at all 24 x 20 cells; no wrong-colour or shifted cells; `GC_DIM` and `GC_GREY` are distinguishable | | Check the title bar, cursor, muted and playing colours |
 | 11 | Redraw cost: turning a knob on the Pattern screen does not stall audio or key scanning | | Expect dirty-run updates only |
 | 12 | SEQ cycles Song > Pattern > Chain > Instrument > Mix > Song; HOME goes back; holding HOME shows the help card and cards cycle every 2 s | | |
@@ -45,24 +44,24 @@ so only the Song screen and PLAY are reachable. Row 8 is therefore the first thi
 
 | raw id | label on the device | notes |
 |---|---|---|
-| 0 | OCT- | known |
-| 1 | OCT+ | known |
-| 2 | | |
-| 3 | | |
-| 4 | | |
-| 5 | | |
-| 6 | | |
-| 7 | | |
-| 8 | | |
-| 9 | | |
-| 10 | | |
-| 11 | | |
-| 12 | PLAY | known |
-| 13 | | |
+| 0 | OCT- | |
+| 1 | OCT+ | |
+| 2 | FX | |
+| 3 | SEL (SELECT) | |
+| 4 | ENV | |
+| 5 | LFO | |
+| 6 | EDIT | |
+| 7 | GLO | |
+| 8 | HOME | |
+| 9 | SAVE | |
+| 10 | ARP | |
+| 11 | SEQ | |
+| 12 | PLAY | |
+| 13 | REC | |
 
-Spec buttons still to place: SEQ, HOME, PRESETS, SELECT, ALGORITHM, ENV, LFO, FX, ARP, SCL, GLO, EDIT,
-REC, SAVE (14 names for 11 free ids, so at least three spec labels may not exist on the device; if so,
-note which and what replaces them).
+PRESETS, ALGORITHM and SCL do not exist as buttons on the device (removed from spec D2/D4). The
+instrument-list and scale pages are therefore unreachable; GLO (settings) exposes root/mode and the
+instrument screen selects instruments.
 
 ## Open questions for sign-off
 

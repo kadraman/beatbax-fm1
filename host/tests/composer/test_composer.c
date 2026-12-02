@@ -276,15 +276,26 @@ static void test_nav(void) {
 /* ------------------------------------------------------------------------ */
 
 static void test_controls(void) {
-    /* D2: only OCT-, OCT+ and PLAY are identified. */
+    /* D2: the full 14-button raw-id table (T034). */
     CHECK(ctl_button_from_raw(0) == BTN_OCT_DOWN);
     CHECK(ctl_button_from_raw(1) == BTN_OCT_UP);
+    CHECK(ctl_button_from_raw(2) == BTN_FX);
+    CHECK(ctl_button_from_raw(3) == BTN_SELECT);
+    CHECK(ctl_button_from_raw(4) == BTN_ENV);
+    CHECK(ctl_button_from_raw(5) == BTN_LFO);
+    CHECK(ctl_button_from_raw(6) == BTN_EDIT);
+    CHECK(ctl_button_from_raw(7) == BTN_GLO);
+    CHECK(ctl_button_from_raw(8) == BTN_HOME);
+    CHECK(ctl_button_from_raw(9) == BTN_SAVE);
+    CHECK(ctl_button_from_raw(10) == BTN_ARP);
+    CHECK(ctl_button_from_raw(11) == BTN_SEQ);
     CHECK(ctl_button_from_raw(12) == BTN_PLAY);
+    CHECK(ctl_button_from_raw(13) == BTN_REC);
     int mapped = 0;
     for (int i = 0; i < CTL_RAW_BUTTONS; i++) {
         if (ctl_button_from_raw(i) != BTN_NONE) mapped++;
     }
-    CHECK(mapped == 3);
+    CHECK(mapped == CTL_RAW_BUTTONS);
     CHECK(ctl_button_from_raw(-1) == BTN_NONE && ctl_button_from_raw(CTL_RAW_BUTTONS) == BTN_NONE);
 
     /* Help card enumerates every control exactly once. */
@@ -328,15 +339,13 @@ static void test_controls(void) {
             CHECK(!ctl_job((page_t)p, kc).unused);
         }
         /* Controls that always work. */
-        static const ctl_button_t always[] = { BTN_SEQ, BTN_HOME, BTN_PRESETS, BTN_ENV, BTN_LFO, BTN_FX,
-                                               BTN_ARP, BTN_SCL, BTN_GLO, BTN_OCT_DOWN, BTN_OCT_UP,
+        static const ctl_button_t always[] = { BTN_SEQ, BTN_HOME, BTN_ENV, BTN_LFO, BTN_FX,
+                                               BTN_ARP, BTN_GLO, BTN_OCT_DOWN, BTN_OCT_UP,
                                                BTN_PLAY, BTN_REC, BTN_SAVE };
         for (size_t a = 0; a < sizeof(always) / sizeof(always[0]); a++) {
             ctl_control_t bc = { CTL_BUTTON, (uint8_t)always[a] };
             CHECK(!ctl_job((page_t)p, bc).unused);
         }
-        ctl_control_t alg = { CTL_BUTTON, BTN_ALGORITHM };
-        CHECK(ctl_job((page_t)p, alg).unused);
         ctl_control_t keys = { CTL_NOTE_KEY, 0 };
         ctl_control_t master = { CTL_MASTER, 0 };
         CHECK(!ctl_job((page_t)p, keys).unused && !ctl_job((page_t)p, master).unused);
@@ -983,15 +992,13 @@ static void test_controller(void) {
     turn(&c, ENC_PAGE, 1); /* unused on Song: on-screen response */
     CHECK(toast_is(&c, "PAGE: UNUSED HERE"));
 
-    /* Unmapped raw ids give an on-screen response; mapped ones work. */
-    composer_raw_button(&c, 5, 1, g_now);
-    CHECK(toast_is(&c, "BUTTON 5: NOT MAPPED YET"));
+    /* Raw ids route through the T034 button map (all 14 mapped). */
+    composer_raw_button(&c, 5, 1, g_now); /* raw 5 = LFO */
+    CHECK(composer_page(&c) == PG_LFO);
     composer_take_events(&c);
-    composer_raw_button(&c, 12, 1, g_now);
+    composer_raw_button(&c, 12, 1, g_now); /* raw 12 = PLAY */
     composer_raw_button(&c, 12, 0, g_now);
     CHECK(composer_take_events(&c) == CEV_PLAY_TOGGLE);
-    press(&c, BTN_ALGORITHM);
-    CHECK(toast_is(&c, "ALGORITHM: UNUSED ON GAME BOY"));
     press(&c, BTN_REC);
     CHECK(toast_is(&c, "REC: COMING IN 007"));
     press(&c, BTN_SAVE);
@@ -1150,7 +1157,7 @@ static void test_controller(void) {
     CHECK(toast_is(&c, "NOT A WAVE INSTRUMENT"));
     press(&c, BTN_HOME);
     CHECK(composer_page(&c) == PG_INSTRUMENT);
-    press(&c, BTN_PRESETS);
+    nav_open(&c.nav, PG_INST_LIST);
     CHECK(composer_page(&c) == PG_INST_LIST);
     turn(&c, ENC_K1, 1);
     CHECK(c.inst == 1);
@@ -1219,7 +1226,7 @@ static void test_controller(void) {
     press(&c, BTN_HOME);
 
     /* Scale and song-level pages. */
-    press(&c, BTN_SCL);
+    nav_open(&c.nav, PG_SCALE);
     CHECK(composer_page(&c) == PG_SCALE);
     turn(&c, ENC_K1, 3); /* no scale (-1) + 3 -> D */
     CHECK(song_contains(&s, "scale D major"));
@@ -1585,7 +1592,7 @@ static void test_screens(void) {
     }
     bax_song_free(&t);
 
-    /* Help card: every control of every page is described, ALGORITHM says unused. */
+    /* Help card: every control of every page is described. */
     for (int p = 0; p < PG_COUNT; p++) {
         nav_init(&c.nav);
         if (p < SCREEN_COUNT) nav_goto(&c.nav, (screen_t)p);
@@ -1593,7 +1600,6 @@ static void test_screens(void) {
         c.nav.help = 1;
         c.nav.home_down_at = 10000;
         int found[CTL_HELP_LINES] = { 0 };
-        int algorithm = 0;
         int cards = help_card_count(&c);
         CHECK(cards >= 2 && cards <= 4);
         for (int card = 0; card < cards; card++) {
@@ -1623,12 +1629,10 @@ static void test_screens(void) {
                     int two = got2[0] == ' ' && r + 2 <= HELP_LINES_PER_CARD;
                     snprintf(want, sizeof(want), "%s%s%s", got1 + 1, two ? " " : "", two ? got2 + 1 : "");
                     CHECK(strcmp(want, label) == 0);
-                    if (strcmp(label, "UNUSED ON GAME BOY") == 0) algorithm = 1;
                 }
             }
         }
         for (int line = 0; line < CTL_HELP_LINES; line++) CHECK(found[line] == 1);
-        CHECK(algorithm);
     }
     c.nav.help = 0;
 
@@ -1652,10 +1656,11 @@ static void test_screens(void) {
 
     /* Toast text reaches the message row and times out. */
     nav_init(&c.nav);
-    press(&c, BTN_ALGORITHM);
+    c.now = g_now;
+    composer_message(&c, "LONG TOAST MESSAGE WRAPS HERE");
     render(&c, &g);
-    CHECK(row_has(&g, SCREEN_MESSAGE_ROW, "ALGORITHM: UNUSED ON"));
-    CHECK(row_has(&g, SCREEN_MESSAGE_ROW + 1, "GAME BOY")); /* wrapped at a word, nothing cut */
+    CHECK(row_has(&g, SCREEN_MESSAGE_ROW, "LONG TOAST MESSAGE WRAPS"));
+    CHECK(row_has(&g, SCREEN_MESSAGE_ROW + 1, "HERE")); /* wrapped at a word, nothing cut */
     g_now += COMPOSER_TOAST_MS + 1;
     render(&c, &g);
     CHECK(row_has(&g, SCREEN_MESSAGE_ROW, "HOLD HOME FOR HELP"));
@@ -1925,9 +1930,8 @@ static int print_matrix(void) {
     printf("(`make controls-matrix`). Do not edit by hand: change `controls.c` and regenerate.\n");
     printf("`tools/test-composer` checks that every control has a job (or an explicit \"unused here\")\n");
     printf("on every page.\n\n");
-    printf("**Hardware status:** only raw ids 0 (OCT-), 1 (OCT+) and 12 (PLAY) are known. The other\n");
-    printf("button ids are unidentified until task T034 (`docs/hardware/checklist-005.md`), so those\n");
-    printf("buttons cannot yet be pressed on the device. This table is the design, not a hardware result.\n\n");
+    printf("**Hardware status:** all 14 raw ids are identified (T034, verified on a real FM-1).\n");
+    printf("The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the device.\n\n");
     printf("## Raw button ids\n\n| raw id | button |\n|---|---|\n");
     for (int i = 0; i < CTL_RAW_BUTTONS; i++) {
         ctl_button_t b = ctl_button_from_raw(i);

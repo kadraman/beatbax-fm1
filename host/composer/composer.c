@@ -794,13 +794,11 @@ void composer_button(composer_t *c, ctl_button_t b, int pressed, uint32_t now_ms
             nav_seq(&c->nav);
             c->redraw |= CW_ALL;
             break;
-        case BTN_PRESETS: open_page(c, PG_INST_LIST); break;
         case BTN_SELECT: select_button(c); break;
         case BTN_ENV: open_page(c, PG_ENV); break;
         case BTN_LFO: open_page(c, PG_LFO); break;
         case BTN_FX: open_page(c, PG_FX); break;
         case BTN_ARP: open_page(c, PG_ARP); break;
-        case BTN_SCL: open_page(c, PG_SCALE); break;
         case BTN_GLO: open_page(c, PG_GLOBAL); break;
         case BTN_OCT_DOWN:
         case BTN_OCT_UP: {

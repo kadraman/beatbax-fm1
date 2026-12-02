@@ -41,18 +41,15 @@
 extern "C" {
 #endif
 
-/* Logical buttons (the 17 labels the spec names). */
+/* Logical buttons (the 14 labels present on the device; T034). */
 typedef enum {
     BTN_SEQ = 0,
     BTN_HOME,
-    BTN_PRESETS,
     BTN_SELECT,
-    BTN_ALGORITHM,
     BTN_ENV,
     BTN_LFO,
     BTN_FX,
     BTN_ARP,
-    BTN_SCL,
     BTN_GLO,
     BTN_OCT_DOWN,
     BTN_OCT_UP,
@@ -113,7 +110,7 @@ const char *ctl_button_name(ctl_button_t b);
 const char *ctl_control_name(ctl_control_t control);
 
 /* Help card: CTL_HELP_LINES lines per page. Line i describes help_control(i). */
-#define CTL_HELP_LINES 26
+#define CTL_HELP_LINES 23
 ctl_control_t ctl_help_control(int line);
 
 /* Text shown when a control with no job on the page is used. Writes e.g.

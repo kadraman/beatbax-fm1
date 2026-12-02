@@ -39,7 +39,7 @@ Tasks marked **(hw)** need the physical FM-1 and stay unticked until verified on
 - [x] T030 [US3] Bind K1–K4 with on-screen labels on every page; encoders 4–6 per spec D3
 - [x] T031 [US3] Map PRESETS, SELECT, ALGORITHM, ENV, LFO, FX, ARP, SCL, GLO per spec D4 (or unused response)
 - [x] T032 [US3] Wire OCT±, EDIT, MASTER, note audition; SAVE/REC are labeled on-screen stubs until 006/007
-- [ ] T034 [US3] (hw) Identify the 14 button ids and confirm K1–K4 = encoder ids 0–3; fill `controls.c`; fix any spec labels that do not exist on the device (spec D2)
+- [x] T034 [US3] (hw) Identify the 14 button ids and confirm K1–K4 = encoder ids 0–3; fill `controls.c`; fix any spec labels that do not exist on the device (spec D2)
 - [ ] T033 [US3] (hw) Complete and verify `docs/ui/controls-matrix.md` on hardware (`docs/hardware/checklist-005.md`)
 
 ## Polish

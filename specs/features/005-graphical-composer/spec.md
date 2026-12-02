@@ -100,23 +100,20 @@ The 240×240 panel cannot host a comfortable `.bax` source editor. Users need mu
 ## Decisions (resolved 2026-11-29)
 
 - **D1 — Navigation**: Song is home. SEQ cycles Song → Pattern → Chain → Instrument → Mix → Song. HOME backs out one level; from a top-level screen it returns to Song. Hold HOME shows the help card.
-- **D2 — Panel map**: Only OCT- (id 0), OCT+ (id 1) and PLAY (id 12) are known today. The device reports 14 button ids; this spec names 17 labels. The id→label table lives in `controls_map.c` as data. Filling it is a hardware task (T034). Any label that does not exist on the device is a spec error, to be fixed when T034 runs.
-- **D3 — Encoders**: Felucca reports 7. K1–K4 are encoder ids 0–3 (confirm in T034). Encoders 4–6: cursor move, page/scroll, and fine/coarse value step.
+- **D2 — Panel map** (resolved T034): the 14 button ids are 0=OCT-, 1=OCT+, 2=FX, 3=SELECT, 4=ENV, 5=LFO, 6=EDIT, 7=GLO, 8=HOME, 9=SAVE, 10=ARP, 11=SEQ, 12=PLAY, 13=REC. The id→label table lives in `controls.c` (`ctl_raw_button_map`). The spec's earlier PRESETS, ALGORITHM and SCL labels do not exist as buttons on the device and were removed.
+- **D3 — Encoders** (resolved T034): Felucca reports 7. K1–K4 are encoder ids 0–3, confirmed on hardware. Encoders 4–6: cursor move (4), page/scroll (5), and fine/coarse value step (6). Physical layout: encoder 0 is the knob labeled SELECT (next to MASTER), 1 is the unlabeled knob diagonally below it, 2–5 are the KNOB1–KNOB4 row, and 6 is the knob labeled PRESETS.
 - **D4 — Parameter buttons** (Game Boy only):
 
   | Button | Job |
   |--------|-----|
-  | PRESETS | Open the instrument list |
   | SELECT | Pick/confirm the highlighted item |
-  | ALGORITHM | Unused on Game Boy: on-screen response |
   | ENV | Envelope page of the current instrument |
   | LFO | Vibrato effect page |
   | FX | Named-effect picker |
   | ARP | Arpeggio effect page |
-  | SCL | Song scale root/mode page |
-  | GLO | Song-level page (tempo, steps per bar) |
+  | GLO | Song-level page (tempo, steps per bar, root, mode) |
 
-  A button with no meaning on the current screen shows an on-screen unused response.
+  A button with no meaning on the current screen shows an on-screen unused response. PRESETS and SCL (and the instrument-list and scale pages they opened) are gone: the GLO settings page exposes song root/mode, and the instrument screen (K3) selects instruments.
 - **D5 — Mix**: `.bax` has no mute/solo/level directive in the supported subset, and syntax MUST NOT be invented. Mute and solo are transient monitoring state: never saved, clearly shown on screen. Levels edit only existing data: the channel's instrument volume (`vol=` on a pulse or noise instrument; on a wave instrument the wave volume, which the BeatBax oracle accepts only as 0, 25, 50 or 100 percent). Sequence `:vol(n)` overrides are **not** used: `beatbax verify` rejects them, so the composer does not write them and the Chain page uses `:oct(N)` for per-tile transposition only.
 - **D6 — Testability**: The composer core (navigation state machine, control-map dispatch, step math, model edit operations) is portable C with no LCD or Felucca dependency. It is unit-tested on the host. Edits MUST round-trip through the canonical writer.
 - **D7 — Dependency**: Feature 009 (on-device song engine) MUST be at least `in-progress` before on-device edit code is flashed. It owns the fixed-capacity model, parser, compiler and writer that 005 mutates.
