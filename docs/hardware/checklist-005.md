@@ -23,11 +23,11 @@ device and were removed. Rows 10-24 remain unrun (on-panel navigation/editing/au
 | 6 | `make build-selftest` and the player image still link | PASS (build) | |
 | 7 | Composer image installs and boots to the Song screen (five boot-stage segments lit, then the grid) | | |
 | 8 | **Identify the 14 button ids** (T034): press every button, read `BUTTON n` on screen, record the label. Fill `ctl_raw_button_map`; fix any spec label that does not exist on the device | PASS | All 14 mapped (see table); PRESETS/ALGORITHM/SCL removed. |
-| 9 | K1-K4 = encoder ids 0-3 (turn each: the matching knob strip value changes); encoders 4-6 = cursor / page / fine-coarse | PASS | K1=SELECT knob, K2=unlabeled, K3=KNOB1, K4=KNOB2, cursor=KNOB3, page=KNOB4, fine=PRESETS knob. |
-| 10 | Panel colours and text readable at all 24 x 20 cells; no wrong-colour or shifted cells; `GC_DIM` and `GC_GREY` are distinguishable | | Check the title bar, cursor, muted and playing colours |
-| 11 | Redraw cost: turning a knob on the Pattern screen does not stall audio or key scanning | | Expect dirty-run updates only |
-| 12 | SEQ cycles Song > Pattern > Chain > Instrument > Mix > Song; HOME goes back; holding HOME shows the help card and cards cycle every 2 s | | |
-| 13 | Pattern screen: note keys write notes at the cursor and advance; the key audition sounds for each instrument type (pulse, wave, noise) | | |
+| 9 | K1-K4 = the four KNOB1-KNOB4 knobs (row right of screen); SELECT/ALGORITHM/PRESETS = cursor/page/fine | PASS | Remapped in `composer_app.c` `enc_map`: K1=KNOB1, K2=KNOB2, K3=KNOB3, K4=KNOB4, CURSOR=SELECT, PAGE=ALGORITHM, FINE=PRESETS. |
+| 10 | Panel colours and text readable at all 24 x 20 cells; no wrong-colour or shifted cells; `GC_DIM` and `GC_GREY` are distinguishable | PASS | Check the title bar, cursor, muted and playing colours |
+| 11 | Redraw cost: turning a knob on the Pattern screen does not stall audio or key scanning | PASS | Expect dirty-run updates only |
+| 12 | SEQ cycles Song > Pattern > Chain > Instrument > Mix > Song; HOME goes back; holding HOME shows the help card and cards cycle every 2 s | PASS | |
+| 13 | Pattern screen: note keys write notes at the cursor and advance; the key audition sounds for each instrument type (pulse, wave, noise) | PASS | |
 | 14 | Instrument screens: duty, envelope, sweep, wave drawing (ENV page on a wave instrument), noise width; each change is heard on the next audition | | |
 | 15 | PLAY compiles and plays the edited song. Record compile time for a small and a large pattern set: ______ s / ______ s | | The peak pass renders the whole song; the screen shows `COMPILING...` and the watchdog is fed from the timer IRQ |
 | 16 | PLAY while playing stops and rewinds; the playhead on the Song screen follows | | |

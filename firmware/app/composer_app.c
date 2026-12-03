@@ -120,6 +120,20 @@ static uint32_t fault_stage __attribute__((section(".noinit")));
 
 enum { BB_BTN_PLAY = 12 };
 
+/* Physical encoder id -> logical role (ctl_encoder_t). T034: the FM-1 wires its
+ * seven encoders so the KNOB1-KNOB4 row (right of the screen) is ids 2-5,
+ * SELECT/ALGORITHM (left) are ids 0-1, and PRESETS (left) is id 6. Remap so the
+ * KNOB1-KNOB4 knobs are the K1-K4 parameter knobs shown on screen. */
+static const int8_t enc_map[FM1_NENC] = {
+    ENC_CURSOR, /* 0 = SELECT */
+    ENC_PAGE,   /* 1 = ALGORITHM */
+    ENC_K1,     /* 2 = KNOB1 */
+    ENC_K2,     /* 3 = KNOB2 */
+    ENC_K3,     /* 4 = KNOB3 */
+    ENC_K4,     /* 5 = KNOB4 */
+    ENC_FINE,   /* 6 = PRESETS */
+};
+
 /* ---- audio callback: SRAM fill only; no flash, panel or USB wait ---- */
 
 static RAMFN void composer_fill(int32_t *dst, uint32_t frames)
@@ -483,11 +497,11 @@ static void app_main(void)
                 composer_raw_button(&g_comp, (int)i, 0, now);
         }
 
-        /* Encoders 0-6: K1-K4, cursor, page, fine/coarse. */
+        /* Encoders 0-6, remapped to logical roles (see enc_map above). */
         for (i = 0; i < FM1_NENC; i++) {
             int32_t steps = fm1_enc_take(i);
             if (steps)
-                composer_encoder(&g_comp, (ctl_encoder_t)i, (int)steps);
+                composer_encoder(&g_comp, (ctl_encoder_t)enc_map[i], (int)steps);
         }
 
         /* Note keys: press and release edges of the debounced state. */

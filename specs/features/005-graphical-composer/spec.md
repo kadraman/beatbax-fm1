@@ -101,7 +101,7 @@ The 240×240 panel cannot host a comfortable `.bax` source editor. Users need mu
 
 - **D1 — Navigation**: Song is home. SEQ cycles Song → Pattern → Chain → Instrument → Mix → Song. HOME backs out one level; from a top-level screen it returns to Song. Hold HOME shows the help card.
 - **D2 — Panel map** (resolved T034): the 14 button ids are 0=OCT-, 1=OCT+, 2=FX, 3=SELECT, 4=ENV, 5=LFO, 6=EDIT, 7=GLO, 8=HOME, 9=SAVE, 10=ARP, 11=SEQ, 12=PLAY, 13=REC. The id→label table lives in `controls.c` (`ctl_raw_button_map`). The spec's earlier PRESETS, ALGORITHM and SCL labels do not exist as buttons on the device and were removed.
-- **D3 — Encoders** (resolved T034): Felucca reports 7. K1–K4 are encoder ids 0–3, confirmed on hardware. Encoders 4–6: cursor move (4), page/scroll (5), and fine/coarse value step (6). Physical layout: encoder 0 is the knob labeled SELECT (next to MASTER), 1 is the unlabeled knob diagonally below it, 2–5 are the KNOB1–KNOB4 row, and 6 is the knob labeled PRESETS.
+- **D3 — Encoders** (resolved T034): Felucca reports 7. Physical encoder ids: 0=SELECT, 1=ALGORITHM, 2–5=KNOB1–KNOB4 (row right of screen), 6=PRESETS. The firmware remaps these (`composer_app.c` `enc_map`) so KNOB1–KNOB4 are the K1–K4 parameter knobs, SELECT=cursor, ALGORITHM=page, PRESETS=fine/coarse step.
 - **D4 — Parameter buttons** (Game Boy only):
 
   | Button | Job |
