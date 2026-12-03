@@ -1245,8 +1245,6 @@ static void test_controller(void) {
     CHECK(s.bpm == 130);
     turn(&c, ENC_K2, 8);
     CHECK(s.steps_per_bar == 16);
-    press(&c, BTN_SELECT);
-    CHECK(toast_is(&c, "SELECT: UNUSED HERE"));
     press(&c, BTN_HOME);
 
     /* Mix: transient mute/solo and levels on the instrument's vol=. */
@@ -1275,6 +1273,13 @@ static void test_controller(void) {
 
     CHECK(idempotent(&s, "controller session"));
     dump_song(&s, "controller_session");
+
+    /* NEW SONG (SELECT on the GLO page) replaces the model with a blank one. */
+    press(&c, BTN_GLO);
+    CHECK(composer_page(&c) == PG_GLOBAL);
+    press(&c, BTN_SELECT);
+    CHECK(composer_take_events(&c) & CEV_SONG_RESET);
+    CHECK(s.instrument_count == 4 && composer_page(&c) == PG_SONG);
     bax_song_free(&s);
 }
 

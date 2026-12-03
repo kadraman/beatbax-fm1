@@ -55,6 +55,7 @@
 #include "gb_note_desc.h"
 #include "gb_stream.h"
 #include "song_model.h"
+#include "song_parse.h"
 
 #include "composer.h"
 #include "controls.h"
@@ -62,6 +63,7 @@
 #include "ui/gfx.h"
 
 #include "master_taper.h"
+#include "composer_song.h"
 
 extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
 extern uint32_t _rt_start[], _rt_end[], _rt_load[];
@@ -444,10 +446,21 @@ static void app_main(void)
     }
     mark_stage(1);
 
-    /* The engine allocator and the empty starting song. */
+    /* The engine allocator and the starting song (tutorial_groove, feature 005). */
     bax_song_init(&g_song);
-    if (!bax_mem_use_pool(g_pool, sizeof(g_pool)) || edit_new_song(&g_song) != EDIT_OK)
+    if (!bax_mem_use_pool(g_pool, sizeof(g_pool)))
         fm1_fault((const fm1_crash_t *)0);
+    {
+        bax_error_t err;
+        if (!bax_song_parse((const char *)composer_start_song, sizeof(composer_start_song),
+                            &g_song, &err)) {
+            /* Fall back to a blank song if the embedded song cannot parse. */
+            bax_song_free(&g_song);
+            bax_song_init(&g_song);
+            if (edit_new_song(&g_song) != EDIT_OK)
+                fm1_fault((const fm1_crash_t *)0);
+        }
+    }
     composer_init(&g_comp, &g_song);
     if (recovered)
         composer_message(&g_comp, "RECOVERED FROM A FAULT");
@@ -532,6 +545,19 @@ static void app_main(void)
         ev = composer_take_events(&g_comp);
         if (ev & CEV_MODEL_CHANGED)
             blob_dirty = 1;
+        if (ev & CEV_SONG_RESET) {
+            /* The model was replaced (NEW SONG): stop and drop the old blob. */
+            rt_busy = 1;
+            __asm__ volatile("" ::: "memory");
+            FL_FAR(gb_stream_stop)(&g_stream);
+            rt_busy = 0;
+            if (blob_ok) {
+                gb_blob_free(&g_blob);
+                blob_ok = 0;
+            }
+            blob_dirty = 1;
+            aud_off_pending = 1;
+        }
         if (ev & CEV_MIX_CHANGED)
             g_stream.chan_mask = composer_audible_mask(&g_comp); /* one byte store; applies at the next block */
         if (ev & CEV_AUDITION_ON)

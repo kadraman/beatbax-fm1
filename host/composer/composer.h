@@ -57,6 +57,7 @@ extern "C" {
 #define CEV_AUDITION_OFF 0x04u  /* stop the audition note */
 #define CEV_MODEL_CHANGED 0x08u /* the song changed: recompile before the next PLAY */
 #define CEV_MIX_CHANGED 0x10u   /* mute/solo changed: re-read composer_audible_mask() */
+#define CEV_SONG_RESET 0x20u    /* the model was replaced (NEW SONG): drop the old blob */
 
 #define COMPOSER_TOAST_MS 2000u
 #define COMPOSER_TOAST_LEN 40

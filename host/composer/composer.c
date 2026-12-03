@@ -659,6 +659,18 @@ static void open_page(composer_t *c, page_t page) {
     c->redraw |= CW_ALL;
 }
 
+/* Replace the current song with a fresh blank one (NEW SONG on the GLO page). */
+static void composer_new_song(composer_t *c) {
+    bax_song_free(c->song);
+    bax_song_init(c->song);
+    if (edit_new_song(c->song) != EDIT_OK) {
+        c->redraw |= CW_ALL;
+        return;
+    }
+    composer_init(c, c->song);
+    c->events |= CEV_SONG_RESET;
+}
+
 static void select_button(composer_t *c) {
     switch (composer_page(c)) {
         case PG_SONG: {
@@ -764,6 +776,9 @@ static void select_button(composer_t *c) {
             done(c, st);
             break;
         }
+        case PG_GLOBAL:
+            composer_new_song(c);
+            break;
         default:
             break;
     }
