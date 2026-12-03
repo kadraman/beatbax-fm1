@@ -1,6 +1,6 @@
 # Spec status index
 
-Next available feature number: **012**
+Next available feature number: **013**
 
 ## In flight (`specs/features/`)
 
@@ -9,6 +9,7 @@ Next available feature number: **012**
 | 006 | [store-usb-transfer](features/006-store-usb-transfer/) | draft | firmware | [#6](https://github.com/kadraman/beatbax-fm1/issues/6) | Flash store + host USB transfer of `.bax` |
 | 007 | [live-play-record](features/007-live-play-record/) | draft | firmware | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) | Keys, USB MIDI, REC into patterns |
 | 011 | [model-record-slimming](features/011-model-record-slimming/) | draft | song-model | [#24](https://github.com/kadraman/beatbax-fm1/issues/24) | Slim the song-model name/raw buffers (pointerize/interning) without changing output |
+| 012 | [drum-sequencing](features/012-drum-sequencing/) | draft | ui | [#19](https://github.com/kadraman/beatbax-fm1/issues/19) | Per-tile inst(...) override + pitch_env/vol_env macro envelopes (BeatBax drums) |
 
 ## Complete (`specs/complete/`)
 
