@@ -355,6 +355,9 @@ static void test_controls(void) {
     CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, BAX_VOICE_PULSE1), "DUTY") == 0);
     CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, BAX_VOICE_WAVE), "WAVE VOL") == 0);
     CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, BAX_VOICE_NOISE), "WIDTH") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, BAX_VOICE_PULSE1), "VOLUME") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, BAX_VOICE_NOISE), "VOLUME") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, BAX_VOICE_WAVE), "UNUSED HERE") == 0);
     CHECK(strcmp(ctl_knob_label(PG_ENV, 0, BAX_VOICE_WAVE), "SAMPLE") == 0);
     CHECK(strcmp(ctl_knob_label(PG_ENV, 0, BAX_VOICE_PULSE2), "LEVEL") == 0);
     CHECK(strcmp(ctl_knob_label(PG_ENV, 2, BAX_VOICE_NOISE), "PERIOD") == 0);

@@ -129,7 +129,10 @@ static const char *const k_edit[PG_COUNT] = {
 const char *ctl_knob_label(page_t page, int k, int voice) {
     if ((unsigned)page >= (unsigned)PG_COUNT || k < 0 || k > 3) return "?";
     const char *s = k_knobs[page][k];
-    if (s[0] != '@') return s;
+    if (s[0] != '@') {
+        if (page == PG_INSTRUMENT && k == 1 && voice == BAX_VOICE_WAVE) return "UNUSED HERE";
+        return s;
+    }
     if (strcmp(s, "@PRIMARY") == 0) {
         if (voice == BAX_VOICE_WAVE) return "WAVE VOL";
         if (voice == BAX_VOICE_NOISE) return "WIDTH";

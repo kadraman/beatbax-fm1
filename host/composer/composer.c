@@ -365,7 +365,11 @@ static void instrument_knob(composer_t *c, int k, int d) {
     int voice = composer_voice(c);
     switch (k) {
         case 0: inst_adjust(c, primary_param(voice), 0, d); break;
-        case 1: inst_adjust(c, IP_VOL, 0, d); break;
+        case 1:
+            /* Wave has no separate vol=: its level IS the wave volume (edited on K1). */
+            if (voice == BAX_VOICE_WAVE) toast(c, "K2: UNUSED HERE (WAVE)");
+            else inst_adjust(c, IP_VOL, 0, d);
+            break;
         case 2: instrument_select_knob(c, d); break;
         default: inst_adjust(c, IP_LENGTH, 0, d * step_mult(c)); break;
     }
