@@ -153,15 +153,15 @@
 |                        |
 |                        |
 |                        |
-|WAVE (16 SAMPLES)       |
-|         #######        |
+|WAVE 32 (0-15)          |
+|             #######    |
 |     ###############    |
 |                        |
 |CURSOR PICKS A SAMPLE   |
 |K1 SAMPLE            0=0|
 |K2 WAVE VOL         100%|
 |K3 PRESET       TRIANGLE|
-|K4 INSTRUMENT       BASS|
+|K4 UNUSED HERE          |
 |HOLD HOME FOR HELP      |
 |                        |
 +------------------------+

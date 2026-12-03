@@ -509,20 +509,20 @@ static void test_edit_instruments(void) {
     CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_VOL, 0, 2), EDIT_OK);
     CHECK(edit_inst_get(&s, 2, IP_WAVE_VOL, 0) == 50);
     CHECK_ST(edit_inst_adjust(&s, 0, IP_WAVE_VOL, 0, 1), EDIT_WRONG_VOICE);
-    CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) == 6); /* triangle: 0,2,4,6.. */
+    CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) == 3); /* triangle: 0,1,2,3.. */
     CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, 3, 100), EDIT_OK);
     CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) == 15);
     CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, 3, -100), EDIT_OK);
     CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) == 0);
-    CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, 16, 1), EDIT_RANGE);
+    CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, 32, 1), EDIT_RANGE);
     CHECK_ST(edit_inst_adjust(&s, 0, IP_WAVE_SAMPLE, 0, 1), EDIT_WRONG_VOICE);
     for (int p = 0; p < EDIT_WAVE_PRESETS; p++) {
         CHECK_ST(edit_inst_wave_preset(&s, 2, p), EDIT_OK);
-        CHECK(s.instruments[2].wave.count == 16);
-        for (int i = 0; i < 16; i++) CHECK(s.instruments[2].wave.samples[i] <= 15);
+        CHECK(s.instruments[2].wave.count == 32);
+        for (int i = 0; i < 32; i++) CHECK(s.instruments[2].wave.samples[i] <= 15);
         CHECK(idempotent(&s, "wave preset"));
     }
-    CHECK(s.instruments[2].wave.samples[15] == 5); /* last preset: sine */
+    CHECK(s.instruments[2].wave.samples[15] == 10); /* last preset: sine (held 2x) */
     CHECK_ST(edit_inst_wave_preset(&s, 2, 9), EDIT_RANGE);
     CHECK_ST(edit_inst_wave_preset(&s, 0, 0), EDIT_WRONG_VOICE);
 
@@ -1186,21 +1186,21 @@ static void test_controller(void) {
     press(&c, BTN_ENV);
     CHECK(composer_page(&c) == PG_ENV);
     turn(&c, ENC_CURSOR, 4);
-    CHECK(c.wave_cursor == 4);
+    CHECK(c.wave_cursor == 4 && c.wave_scroll == 0);
     int before_sample = s.instruments[2].wave.samples[4];
     turn(&c, ENC_K1, -1);
     CHECK(s.instruments[2].wave.samples[4] == before_sample - 1);
     turn(&c, ENC_K3, 1); /* preset: saw */
-    CHECK(s.instruments[2].wave.samples[7] == 7);
+    CHECK(s.instruments[2].wave.samples[7] == 3); /* saw 32: i/2 */
     press(&c, BTN_SELECT); /* next preset: square */
-    CHECK(s.instruments[2].wave.samples[7] == 15 && s.instruments[2].wave.samples[8] == 0);
+    CHECK(s.instruments[2].wave.samples[7] == 15 && s.instruments[2].wave.samples[16] == 0);
     turn(&c, ENC_K2, -1);
     CHECK(s.instruments[2].wave_volume == 50);
-    turn(&c, ENC_CURSOR, 8);
-    CHECK(c.wave_cursor == 12 && s.instruments[2].wave.samples[12] == 0);
+    turn(&c, ENC_CURSOR, 16); /* move into the second half; scrolls the window */
+    CHECK(c.wave_cursor == 20 && c.wave_scroll == 5 && s.instruments[2].wave.samples[20] == 0);
     turn(&c, ENC_FINE, 1);
     turn(&c, ENC_K1, 1); /* coarse sample step */
-    CHECK(s.instruments[2].wave.samples[12] == 5);
+    CHECK(s.instruments[2].wave.samples[20] == 5);
     turn(&c, ENC_FINE, -1);
     press(&c, BTN_HOME);
 
@@ -1480,7 +1480,8 @@ static void test_screens(void) {
                 CHECK(strncmp(got + 3, label, strlen(label) < 11 ? strlen(label) : 11) == 0);
                 char val[24];
                 screens_knob_value(&c, k, val, sizeof(val));
-                CHECK(val[0] != '\0');
+                if (strcmp(label, "UNUSED HERE") == 0) CHECK(val[0] == '\0');
+                else CHECK(val[0] != '\0');
             }
             CHECK(row_has(&g, SCREEN_MESSAGE_ROW, "HOLD HOME FOR HELP"));
         }

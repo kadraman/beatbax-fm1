@@ -232,8 +232,10 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
         }
         case PG_INSTRUMENT:
             if (k == 0) primary_value(c, idx, buf, cap);
-            else if (k == 1) vol_value(c, idx, buf, cap);
-            else if (k == 2) inst_name_value(c, idx, buf, cap);
+            else if (k == 1) {
+                if (composer_voice(c) == BAX_VOICE_WAVE) buf[0] = '\0';
+                else vol_value(c, idx, buf, cap);
+            } else if (k == 2) inst_name_value(c, idx, buf, cap);
             else length_value(c, idx, buf, cap);
             break;
         case PG_MIX: {
@@ -254,7 +256,7 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
         case PG_ENV: {
             const bax_instrument_t *in = inst_at(c, idx);
             if (k == 3) {
-                inst_name_value(c, idx, buf, cap);
+                buf[0] = '\0';
             } else if (in && in->type == BAX_VOICE_WAVE) {
                 if (k == 0) bax_snprintf(buf, (size_t)cap, "%d=%d", c->wave_cursor, edit_inst_get(s, (size_t)idx, IP_WAVE_SAMPLE, c->wave_cursor));
                 else if (k == 1) bax_snprintf(buf, (size_t)cap, "%d%%", in->wave_volume);
@@ -395,13 +397,15 @@ static void draw_env_graph(const composer_t *c, grid_t *g, int row, const bax_in
 }
 
 static void draw_wave_graph(const composer_t *c, grid_t *g, int row, const bax_instrument_t *in, int cursor) {
-    grid_field(g, 0, row - 1, GRID_COLS, "WAVE (16 SAMPLES)", A_GREY);
+    char hdr[GRID_COLS + 1];
+    bax_snprintf(hdr, sizeof(hdr), "WAVE 32 (%d-%d)", c->wave_scroll, c->wave_scroll + 15);
+    grid_field(g, 0, row - 1, GRID_COLS, hdr, A_GREY);
     for (int i = 0; i < 16; i++) {
-        int v = i < (int)in->wave.count ? in->wave.samples[i] : 0;
-        uint8_t attr = (cursor >= 0 && i == cursor) ? A_TOAST : A_VALUE;
+        int si = c->wave_scroll + i;
+        int v = si < (int)in->wave.count ? in->wave.samples[si] : 0;
+        uint8_t attr = (cursor >= 0 && si == cursor) ? A_TOAST : A_VALUE;
         draw_level_cells(g, 4 + i, row, clampi(v, 0, 15), attr);
     }
-    (void)c;
 }
 
 static void draw_song(const composer_t *c, grid_t *g) {

@@ -72,7 +72,8 @@ typedef struct {
     int16_t inst;          /* instrument shown on Instrument pages, -1 none */
     uint16_t step;         /* Pattern cursor (0..total; total = append position) */
     uint16_t tile;         /* Chain cursor */
-    uint8_t wave_cursor;   /* Wave drawing cursor 0..15 */
+    uint8_t wave_cursor;   /* Wave drawing cursor 0..31 */
+    uint8_t wave_scroll;   /* first visible wave sample (0..16) */
     uint8_t wave_preset;   /* last applied wave preset */
     int16_t vib_eff;       /* vibrato effect on the LFO page, -1 none */
     int16_t arp_eff;       /* arpeggio effect on the ARP page, -1 none */

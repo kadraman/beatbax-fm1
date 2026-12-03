@@ -182,14 +182,14 @@ const char *const edit_wave_preset_names[EDIT_WAVE_PRESETS] = {
 static const uint8_t k_sine16[16] = { 8, 10, 13, 14, 15, 14, 13, 10, 8, 5, 2, 1, 0, 1, 2, 5 };
 
 static void wave_fill_preset(bax_gb_wave_t *w, int preset) {
-    w->count = 16;
-    for (int i = 0; i < 16; i++) {
+    w->count = 32;
+    for (int i = 0; i < 32; i++) {
         int v;
         switch (preset) {
-            case 1: v = i; break;                          /* saw */
-            case 2: v = i < 8 ? 15 : 0; break;             /* square */
-            case 3: v = k_sine16[i]; break;                /* sine */
-            default: v = i < 8 ? i * 2 : (15 - i) * 2 + 1; /* triangle */
+            case 1: v = i / 2; break;                 /* saw */
+            case 2: v = i < 16 ? 15 : 0; break;       /* square */
+            case 3: v = k_sine16[i / 2]; break;       /* sine (16-sample table held 2x) */
+            default: v = i < 16 ? i : 31 - i; break;  /* triangle */
         }
         w->samples[i] = (uint8_t)v;
     }
@@ -236,7 +236,7 @@ int edit_inst_get(const bax_song_t *song, size_t idx, edit_inst_param_t param, i
         case IP_NOISE_WIDTH: return in->type == BAX_VOICE_NOISE ? (in->noise_width ? in->noise_width : 15) : EDIT_NA;
         case IP_WAVE_SAMPLE:
             if (in->type != BAX_VOICE_WAVE) return EDIT_NA;
-            if (arg < 0 || arg >= 16) return EDIT_NA;
+            if (arg < 0 || arg >= 32) return EDIT_NA;
             return (size_t)arg < in->wave.count ? in->wave.samples[arg] : 0;
         default: return EDIT_NA;
     }
@@ -296,9 +296,15 @@ edit_status_t edit_inst_adjust(bax_song_t *song, size_t idx, edit_inst_param_t p
             return EDIT_OK;
         case IP_WAVE_SAMPLE:
             if (in->type != BAX_VOICE_WAVE) return EDIT_WRONG_VOICE;
-            if (arg < 0 || arg >= 16) return EDIT_RANGE;
+            if (arg < 0 || arg >= 32) return EDIT_RANGE;
             if (in->wave.count == 0) wave_fill_preset(&in->wave, 0);
-            if ((size_t)arg >= in->wave.count) return EDIT_RANGE;
+            if ((size_t)arg >= in->wave.count) {
+                /* Extend a 16-sample wave to the full 32. The renderer wraps
+                 * `samples[i % count]`, so duplicate to keep the same sound. */
+                size_t old = in->wave.count;
+                for (size_t i = old; i < 32; i++) in->wave.samples[i] = in->wave.samples[i % old];
+                in->wave.count = 32;
+            }
             in->wave.samples[arg] = (uint8_t)clampi((int)in->wave.samples[arg] + delta, 0, 15);
             return EDIT_OK;
         default:

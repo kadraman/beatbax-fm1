@@ -123,7 +123,7 @@ typedef enum {
     IP_ENV_PERIOD,  /* pulse, noise: 0..7 */
     IP_WAVE_VOL,    /* wave: 0 / 25 / 50 / 100 (list step) */
     IP_NOISE_WIDTH, /* noise: 7 / 15 */
-    IP_WAVE_SAMPLE, /* wave: sample `arg` 0..15 */
+    IP_WAVE_SAMPLE, /* wave: sample `arg` 0..31 */
     IP_COUNT
 } edit_inst_param_t;
 

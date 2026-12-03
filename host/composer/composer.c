@@ -104,7 +104,8 @@ static void clamp_state(composer_t *c) {
     } else {
         c->tile = 0;
     }
-    if (c->wave_cursor > 15) c->wave_cursor = 15;
+    if (c->wave_cursor > 31) c->wave_cursor = 31;
+    if (c->wave_scroll > 16) c->wave_scroll = 16;
     if (c->vib_eff >= (int)s->effect_count) c->vib_eff = -1;
     if (c->arp_eff >= (int)s->effect_count) c->arp_eff = -1;
 }
@@ -387,7 +388,9 @@ static void inst_list_knob(composer_t *c, int k, int d) {
 
 static void env_knob(composer_t *c, int k, int d) {
     if (k == 3) {
-        instrument_select_knob(c, d);
+        /* K4 had no per-envelope meaning; instrument selection lives on the
+         * instrument screen (K3) and SELECT. */
+        toast(c, "K4: UNUSED HERE");
         return;
     }
     int voice = composer_voice(c);
@@ -571,7 +574,9 @@ static void cursor_enc(composer_t *c, int d) {
             break;
         case PG_ENV:
             if (composer_voice(c) == BAX_VOICE_WAVE) {
-                c->wave_cursor = (uint8_t)clampi((int)c->wave_cursor + d, 0, 15);
+                c->wave_cursor = (uint8_t)clampi((int)c->wave_cursor + d, 0, 31);
+                if (c->wave_cursor < c->wave_scroll) c->wave_scroll = c->wave_cursor;
+                if (c->wave_cursor >= c->wave_scroll + 16) c->wave_scroll = (uint8_t)(c->wave_cursor - 15);
                 body(c);
             } else {
                 toast(c, "CURSOR: WAVE INSTRUMENT ONLY");
@@ -649,7 +654,7 @@ static void open_page(composer_t *c, page_t page) {
             c->fx_pick = (uint8_t)fx_list_index(c->song, cursor_token(c, &cell)->effect_name);
         }
     }
-    if (page == PG_ENV && composer_voice(c) == BAX_VOICE_WAVE) c->wave_cursor = 0;
+    if (page == PG_ENV && composer_voice(c) == BAX_VOICE_WAVE) { c->wave_cursor = 0; c->wave_scroll = 0; }
     nav_open(&c->nav, page);
     c->redraw |= CW_ALL;
 }

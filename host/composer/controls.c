@@ -131,6 +131,7 @@ const char *ctl_knob_label(page_t page, int k, int voice) {
     const char *s = k_knobs[page][k];
     if (s[0] != '@') {
         if (page == PG_INSTRUMENT && k == 1 && voice == BAX_VOICE_WAVE) return "UNUSED HERE";
+        if (page == PG_ENV && k == 3) return "UNUSED HERE";
         return s;
     }
     if (strcmp(s, "@PRIMARY") == 0) {
