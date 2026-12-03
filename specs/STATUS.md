@@ -1,11 +1,12 @@
 # Spec status index
 
-Next available feature number: **011**
+Next available feature number: **012**
 
 ## In flight (`specs/features/`)
 
 | ID | Slug | Status | Area | Issue | Summary |
 |----|------|--------|------|-------|---------|
+| 011 | [drum-sequencing](features/011-drum-sequencing/) | draft | ui | [#19](https://github.com/kadraman/beatbax-fm1/issues/19) | Per-tile inst(...) override + pitch_env/vol_env macro envelopes (BeatBax drums) |
 | 010 | [production-memory-budget](features/010-production-memory-budget/) | draft | song-model | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | Choose/implement the production on-device song-memory budget (slim model and/or validate SRAM) |
 | 005 | [graphical-composer](features/005-graphical-composer/) | in-progress | ui | [#5](https://github.com/kadraman/beatbax-fm1/issues/5) | Song / Pattern / Chain / Instrument / Mix screens |
 | 006 | [store-usb-transfer](features/006-store-usb-transfer/) | draft | firmware | [#6](https://github.com/kadraman/beatbax-fm1/issues/6) | Flash store + host USB transfer of `.bax` |
