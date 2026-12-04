@@ -199,8 +199,8 @@
 | ARP1                   |
 | NEW VIBRATO            |
 | NEW ARPEGGIO           |
-|                        |
-|                        |
+| NEW PORTAMENTO         |
+| NEW BEND               |
 |                        |
 |                        |
 |------------------------|

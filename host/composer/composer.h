@@ -97,6 +97,8 @@ typedef struct {
     char toast[COMPOSER_TOAST_LEN];
     uint32_t toast_at;
     uint8_t toast_on;
+    uint8_t new_song_arm;   /* NEW SONG confirm armed */
+    uint32_t new_song_at;   /* when armed (ms) */
     uint32_t now;          /* last time seen (ms) */
 } composer_t;
 

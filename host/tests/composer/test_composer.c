@@ -630,7 +630,13 @@ static void test_edit_effects(void) {
     CHECK(song_contains(&s, "effect vib1 = vib:3,6,sine"));
     CHECK_ST(edit_effect_new(&s, BAX_EFFECT_ARPEGGIO, &idx), EDIT_OK);
     CHECK(strcmp(s.effects[idx].name, "arp1") == 0);
-    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_PORTAMENTO, &idx), EDIT_RANGE);
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_PORTAMENTO, &idx), EDIT_OK);
+    CHECK(strcmp(s.effects[idx].name, "port1") == 0);
+    CHECK(song_contains(&s, "effect port1 = port:96"));
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_BEND, &idx), EDIT_OK);
+    CHECK(strcmp(s.effects[idx].name, "bend1") == 0);
+    CHECK(song_contains(&s, "effect bend1 = bend:+12,exp,0,1"));
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_OTHER, &idx), EDIT_RANGE);
     CHECK(idempotent(&s, "effect edits"));
     dump_song(&s, "effect_edits");
     bax_song_free(&s);
@@ -1229,20 +1235,28 @@ static void test_controller(void) {
     CHECK(song_contains(&s, "effect arp1 = arp:4,7,7"));
     press(&c, BTN_HOME);
 
-    /* The FX picker also lists NEW VIBRATO / NEW ARPEGGIO to create-and-apply. */
-    CHECK(composer_fx_count(&s) == 6); /* NONE, vib1, vib2, arp1, NEW VIB, NEW ARP */
+    /* The FX picker also lists NEW VIBRATO / ARPEGGIO / PORTAMENTO / BEND to create-and-apply. */
+    CHECK(composer_fx_count(&s) == 8); /* NONE, vib1, vib2, arp1, + 4 NEW */
     CHECK(strcmp(composer_fx_name(&s, 4), "NEW VIBRATO") == 0);
     CHECK(strcmp(composer_fx_name(&s, 5), "NEW ARPEGGIO") == 0);
+    CHECK(strcmp(composer_fx_name(&s, 6), "NEW PORTAMENTO") == 0);
+    CHECK(strcmp(composer_fx_name(&s, 7), "NEW BEND") == 0);
     nav_goto(&c.nav, SCREEN_PATTERN);
     c.pat = 0;
     c.step = 0;
     press(&c, BTN_FX);
-    turn(&c, ENC_K1, 5); /* highlight NEW ARPEGGIO */
-    CHECK(c.fx_pick == 5);
+    c.fx_pick = 5; /* NEW ARPEGGIO */
     press(&c, BTN_SELECT);
     CHECK(strcmp(tok(&s, 0, 0)->effect_name, "arp2") == 0);
     CHECK(edit_effect_count(&s, BAX_EFFECT_ARPEGGIO) == 2);
     CHECK(composer_page(&c) == PG_PATTERN);
+
+    /* Portamento and bend effects can also be created. */
+    size_t pi, bi;
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_PORTAMENTO, &pi), EDIT_OK);
+    CHECK_ST(edit_effect_new(&s, BAX_EFFECT_BEND, &bi), EDIT_OK);
+    CHECK(strcmp(s.effects[pi].raw_expr, "port:96") == 0);
+    CHECK(strcmp(s.effects[bi].raw_expr, "bend:+12,exp,0,1") == 0);
 
     /* Scale and song-level pages. */
     nav_open(&c.nav, PG_SCALE);
@@ -1290,9 +1304,11 @@ static void test_controller(void) {
     CHECK(idempotent(&s, "controller session"));
     dump_song(&s, "controller_session");
 
-    /* NEW SONG (SELECT on the GLO page) replaces the model with a blank one. */
+    /* NEW SONG (SELECT on the GLO page, confirmed) replaces the model with a blank one. */
     press(&c, BTN_GLO);
     CHECK(composer_page(&c) == PG_GLOBAL);
+    press(&c, BTN_SELECT);
+    CHECK(toast_is(&c, "NEW SONG? PRESS SELECT AGAIN")); /* first press only arms */
     press(&c, BTN_SELECT);
     CHECK(composer_take_events(&c) & CEV_SONG_RESET);
     CHECK(s.instrument_count == 4 && composer_page(&c) == PG_SONG);

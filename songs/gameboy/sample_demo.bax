@@ -1,0 +1,26 @@
+## sample_demo.bax
+## Small 4-channel loop that parses AND compiles in the 68 KB device pool.
+
+song name "Sample Demo"
+song artist "BeatBax"
+chip gameboy
+bpm 120
+
+inst lead    type=pulse1 duty=50 env=gb:15,down,3 length=8 vol=12
+inst harmony type=pulse2 duty=25 env=gb:12,down,3 length=8 vol=10
+inst bass    type=wave   volume=50
+inst hat     type=noise  gb:width=15 env=gb:8,down,1 length=4 uge_note=C-8
+
+pat melody   = C4 . D4 . E4 . G4 . E4 . D4 . C4 .
+pat chords   = C3 . E3 . G3 . E3 . C3 . E3 . G3 . E3
+pat bassline = C2 . . . F2 . . . G2 . . . C2 . . .
+pat drums    = C-8 . C-8 . C-8 . C-8 . C-8 . C-8 . C-8 . C-8
+
+seq main = melody chords bassline drums
+
+channel 1 => inst lead    seq main
+channel 2 => inst harmony seq main
+channel 3 => inst bass    seq main
+channel 4 => inst hat     seq main
+
+play

@@ -4,9 +4,9 @@ A walkthrough to create a small 4-channel Game Boy loop from scratch.
 
 ## 1. Start fresh
 
-Boot → the composer opens on the Song screen. To start a blank song:
-press `GLO` → `SEL` (**NEW SONG**). You get a blank 4-channel song with four default
-instruments (lead, harmony, bass, hat).
+Boot → the composer opens on the Song screen, loaded with a small demo loop.
+To start a blank song: press `GLO` → `SEL` (**NEW SONG**) → `SEL` again to confirm.
+You get a blank 4-channel song with four default instruments (lead, harmony, bass, hat).
 
 ## 2. Set the groove — Song screen
 
@@ -50,8 +50,8 @@ instruments (lead, harmony, bass, hat).
 Effects are *named* things a note references. To put one on a note:
 
 1. On Pattern, put the cursor on the note, press `FX`.
-2. `SELECT` on **NEW VIBRATO** / **NEW ARPEGGIO** (creates it *and* applies it), or on an existing effect to re-use it.
-3. Shape it: `LFO` = vibrato (K1 depth, K2 rate, K3 waveform) · `ARP` = arpeggio (K1–K3 semitones).
+2. `SELECT` on **NEW VIBRATO / ARPEGGIO / PORTAMENTO / BEND** (creates it *and* applies it), or on an existing effect to re-use it.
+3. Shape vibrato on `LFO` (K1 depth, K2 rate, K3 waveform) and arpeggio on `ARP` (K1–K3 semitones). Port/bend are preset.
 
 Shortcut: K4 (KNOB4) on Pattern cycles the note's effect through the existing ones.
 

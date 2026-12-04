@@ -49,14 +49,14 @@ Game Boy chiptune composer · one `.bax` song · fully graphical (no text editor
 | `ARP` | Arpeggio | Semi1 / Semi2 / Semi3 / Effect |
 | `GLO` | Song settings | Tempo / Steps-bar / Root / Mode · **`SEL` = NEW SONG** |
 
-**Effects:** `FX` lists all named effects plus **NEW VIBRATO** / **NEW ARPEGGIO** — `SELECT` applies (or creates-and-applies) to the note at the cursor. Shape them on `LFO` (vibrato) / `ARP` (arpeggio). On Pattern, K4 (KNOB4) cycles a note's effect.
+**Effects:** `FX` lists all named effects plus **NEW VIBRATO / ARPEGGIO / PORTAMENTO / BEND** — `SELECT` applies (or creates-and-applies) to the note at the cursor. Shape vibrato on `LFO` and arpeggio on `ARP` (port/bend are preset, not editable). On Pattern, K4 (KNOB4) cycles a note's effect.
 
 ## Buttons, combos & sequences
 
 - `PLAY` play / stop · `OCT−`/`OCT+` octave · `EDIT` hold = modifier · `SAVE`/`REC` = stubs (006/007)
 - **`EDIT` + `SEL`** = context action (hold note / remove tile / solo)
 - **`EDIT` + SELECT knob** = move tile (Sequence)
-- **`SEL` on GLO** = **NEW SONG** (blank 4-channel song)
+- **`SEL` on GLO** = **NEW SONG** (press `SEL` twice to confirm)
 
 ## Tips
 

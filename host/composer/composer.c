@@ -767,10 +767,12 @@ static void select_button(composer_t *c) {
                 if (c->fx_pick < base) {
                     st = edit_pattern_set_effect(c->song, c->pat, c->step, fx_list_name(c->song, c->fx_pick));
                 } else {
-                    /* NEW VIBRATO / NEW ARPEGGIO: create the named effect and apply it. */
-                    bax_effect_type_t type = c->fx_pick == base ? BAX_EFFECT_VIBRATO : BAX_EFFECT_ARPEGGIO;
+                    /* NEW VIBRATO / ARPEGGIO / PORTAMENTO / BEND: create + apply. */
+                    static const bax_effect_type_t news[4] = {
+                        BAX_EFFECT_VIBRATO, BAX_EFFECT_ARPEGGIO, BAX_EFFECT_PORTAMENTO, BAX_EFFECT_BEND
+                    };
                     size_t idx;
-                    st = edit_effect_new(c->song, type, &idx);
+                    st = edit_effect_new(c->song, news[c->fx_pick - base], &idx);
                     if (st == EDIT_OK)
                         st = edit_pattern_set_effect(c->song, c->pat, c->step, c->song->effects[idx].name);
                 }
@@ -789,7 +791,14 @@ static void select_button(composer_t *c) {
             break;
         }
         case PG_GLOBAL:
-            composer_new_song(c);
+            if (c->new_song_arm && (uint32_t)(c->now - c->new_song_at) < COMPOSER_TOAST_MS * 2) {
+                c->new_song_arm = 0;
+                composer_new_song(c);
+            } else {
+                c->new_song_arm = 1;
+                c->new_song_at = c->now;
+                toast(c, "NEW SONG? PRESS SELECT AGAIN");
+            }
             break;
         default:
             break;
@@ -971,14 +980,14 @@ void composer_set_playhead(composer_t *c, uint32_t pos, uint32_t total) {
 }
 
 size_t composer_fx_count(const bax_song_t *song) {
-    return fx_list_count(song) + 2; /* NONE, named effects, NEW VIBRATO, NEW ARPEGGIO */
+    return fx_list_count(song) + 4; /* NONE, named effects, NEW VIBRATO/ARPEGGIO/PORTAMENTO/BEND */
 }
 
 const char *composer_fx_name(const bax_song_t *song, size_t n) {
+    static const char *const news[4] = { "NEW VIBRATO", "NEW ARPEGGIO", "NEW PORTAMENTO", "NEW BEND" };
     size_t base = fx_list_count(song);
     if (n < base) return fx_list_name(song, n);
-    if (n == base) return "NEW VIBRATO";
-    return "NEW ARPEGGIO";
+    return (n - base) < 4 ? news[n - base] : "";
 }
 
 uint8_t composer_take_events(composer_t *c) {

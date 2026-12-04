@@ -411,14 +411,12 @@ static edit_status_t effect_ref(bax_song_t *song, size_t eff, bax_effect_type_t 
 edit_status_t edit_effect_new(bax_song_t *song, bax_effect_type_t type, size_t *idx_out) {
     const char *base;
     const char *expr;
-    if (type == BAX_EFFECT_VIBRATO) {
-        base = "vib";
-        expr = "vib:3,6,sine";
-    } else if (type == BAX_EFFECT_ARPEGGIO) {
-        base = "arp";
-        expr = "arp:4,7";
-    } else {
-        return EDIT_RANGE;
+    switch (type) {
+        case BAX_EFFECT_VIBRATO:    base = "vib";  expr = "vib:3,6,sine";    break;
+        case BAX_EFFECT_ARPEGGIO:   base = "arp";  expr = "arp:4,7";         break;
+        case BAX_EFFECT_PORTAMENTO: base = "port"; expr = "port:96";         break;
+        case BAX_EFFECT_BEND:       base = "bend"; expr = "bend:+12,exp,0,1"; break;
+        default: return EDIT_RANGE;
     }
     char name[BAX_MAX_NAME_LEN];
     for (int n = 1; n < 1000; n++) {
@@ -428,14 +426,22 @@ edit_status_t edit_effect_new(bax_song_t *song, bax_effect_type_t type, size_t *
     bax_effect_t *e = bax_song_add_effect(song, name, type);
     if (!e) return EDIT_NOMEM;
     copy_str(e->raw_expr, sizeof(e->raw_expr), expr);
-    if (type == BAX_EFFECT_VIBRATO) {
-        e->params.vib.speed = 3;
-        e->params.vib.depth = 6;
-        copy_str(e->params.vib.waveform, sizeof(e->params.vib.waveform), "sine");
-    } else {
-        e->params.arp.semi1 = 4;
-        e->params.arp.semi2 = 7;
-        e->params.arp.semi3 = 0;
+    switch (type) {
+        case BAX_EFFECT_VIBRATO:
+            e->params.vib.speed = 3;
+            e->params.vib.depth = 6;
+            copy_str(e->params.vib.waveform, sizeof(e->params.vib.waveform), "sine");
+            break;
+        case BAX_EFFECT_ARPEGGIO:
+            e->params.arp.semi1 = 4;
+            e->params.arp.semi2 = 7;
+            e->params.arp.semi3 = 0;
+            break;
+        case BAX_EFFECT_PORTAMENTO:
+            e->params.port.speed = 96;
+            break;
+        default: /* BEND: no parsed params (raw_expr only) */
+            break;
     }
     if (idx_out) *idx_out = song->effect_count - 1;
     return EDIT_OK;

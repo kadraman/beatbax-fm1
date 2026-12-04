@@ -8,14 +8,16 @@ one so the editor is immediately usable; a "NEW SONG" action resets to blank.
 The .bax text is embedded and parsed on-device by the shared engine.
 
 Usage (from the repository root):
-    tools/gen-composer-song.py
+    tools/gen-composer-song.py [songs/gameboy/foo.bax]
 """
 import os
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 OUT = os.path.join(ROOT, "firmware", "app", "composer_song.h")
-SONG = "songs/gameboy/tutorial_groove.bax"
+# Default starting song is small enough to parse AND compile in the 68 KB pool
+# (compile high-water 62.7 KB). tutorial_groove (93 KB compile) does not play.
+SONG = sys.argv[1] if len(sys.argv) > 1 else "songs/gameboy/sample_demo.bax"
 
 
 def c_bytes(name, data):
