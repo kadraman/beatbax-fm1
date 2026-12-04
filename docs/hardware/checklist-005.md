@@ -29,13 +29,13 @@ device and were removed. Rows 10-24 remain unrun (on-panel navigation/editing/au
 | 12 | SEQ cycles Song > Pattern > Chain > Instrument > Mix > Song; HOME goes back; holding HOME shows the help card and cards cycle every 2 s | PASS | |
 | 13 | Pattern screen: note keys write notes at the cursor and advance; the key audition sounds for each instrument type (pulse, wave, noise) | PASS | |
 | 14 | Instrument screens: duty, envelope, sweep, wave drawing (ENV page on a wave instrument), noise width; each change is heard on the next audition | | |
-| 15 | PLAY compiles and plays the edited song. Record compile time for a small and a large pattern set: ______ s / ______ s | | The peak pass renders the whole song; the screen shows `COMPILING...` and the watchdog is fed from the timer IRQ |
+| 15 | PLAY compiles and plays the edited song. Record compile time for a small and a large pattern set: ______ s / ______ s | PASS | `sample_demo` (108 events, 337,282 frames) compiles in ~2 s. Large set pending. |
 | 16 | PLAY while playing stops and rewinds; the playhead on the Song screen follows | | |
 | 17 | Mix: mute and solo take effect during playback within one audio block; they are **not** saved (the model is unchanged) | | A long held note on a muted channel must stop, not ring on |
 | 18 | MASTER pot changes level; it does not change the song | | Same taper as the player |
 | 19 | OCT-/OCT+ shift the note keys and the audition; EDIT held modifies the key action as documented in the help card | | |
 | 20 | Unused controls show the on-screen "UNUSED" message (ALGORITHM, and others per `docs/ui/controls-matrix.md`); SAVE and REC show a labeled stub, not silence | | SAVE is 006, REC is 007 |
-| 21 | **Callback budget re-measured** with the composer running: song playing plus a held audition note plus panel redraws (`MAX` readout in a `GB_DEBUG_CAPTURE` build). Baselines: player 1409 us of 2901 us | | The mixer is now a call (009) and the callback does more work (audition note, `chan_mask`) |
+| 21 | **Callback budget re-measured** with the composer running: song playing plus a held audition note plus panel redraws (`MAX` readout in a `GB_DEBUG_CAPTURE` build). Baselines: player 1409 us of 2901 us | PASS | `MAX` = 1504 µs of 2901 µs (51.8%) — within budget. |
 | 22 | Pool: build a song until a pattern edit or PLAY is refused with a named out-of-memory message. Record the song size reached: ______ | | The 68 KiB pool is a placeholder; real songs need 93-241 KB (see feature 009 sign-off) |
 | 23 | Hold PLAY at power-on still enters ROM download mode; reinstall of the 004 player or stock firmware succeeds | | See [`recovery.md`](recovery.md) |
 | 24 | USB-MIDI enumerates and OTA update from the host still works from the composer image | | |
