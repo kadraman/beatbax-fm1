@@ -711,8 +711,10 @@ static void select_button(composer_t *c) {
             size_t pat = c->pat >= 0 ? (size_t)c->pat : 0;
             size_t pos = 0;
             if (sq->item_count > 0) {
+                /* Add the NEXT pattern after the cursor (distinct, not a duplicate). */
                 const bax_pattern_t *p = bax_song_find_pattern(c->song, sq->items[c->tile].pattern_name);
-                if (p) pat = (size_t)(p - c->song->patterns);
+                size_t cur = p ? (size_t)(p - c->song->patterns) : 0;
+                pat = (cur + 1) % c->song->pattern_count;
                 pos = (size_t)c->tile + 1;
             }
             st = edit_seq_insert(c->song, seq, pos, pat);

@@ -95,7 +95,7 @@ ctl_control_t ctl_help_control(int line) {
 static const char *const k_knobs[PG_COUNT][4] = {
     /* PG_SONG       */ { "TEMPO", "STEPS/BAR", "CHANNEL", "INSTRUMENT" },
     /* PG_PATTERN    */ { "NOTE", "LENGTH", "PATTERN", "EFFECT" },
-    /* PG_CHAIN      */ { "PATTERN", "OCTAVE", "SEQUENCE", "CHANNEL" },
+    /* PG_CHAIN      */ { "PATTERN", "OCTAVE", "BIND SEQ", "CHANNEL" },
     /* PG_INSTRUMENT */ { "@PRIMARY", "VOLUME", "INSTRUMENT", "LENGTH" },
     /* PG_MIX        */ { "LEVEL", "MUTE", "SOLO", "CHANNEL" },
     /* PG_INST_LIST  */ { "INSTRUMENT", "@PRIMARY", "VOLUME", "CHANNEL" },

@@ -563,7 +563,7 @@ static void draw_chain(const composer_t *c, grid_t *g) {
     bax_snprintf(buf, sizeof(buf), "PG %d/%d  %d TILES", (int)page + 1, (int)pages, (int)sq->item_count);
     grid_fill(g, 0, 11, GRID_COLS, '-', A_DIM);
     grid_field(g, 0, 12, GRID_COLS, buf, A_GREY);
-    grid_field(g, 0, 13, GRID_COLS, "SEL ADD  EDIT+SEL REMOVE", A_DIM);
+    grid_field(g, 0, 13, GRID_COLS, "SEL ADD NEXT  EDIT+SEL REMOVE", A_DIM);
 }
 
 static void draw_instrument(const composer_t *c, grid_t *g, int env_page) {

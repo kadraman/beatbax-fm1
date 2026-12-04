@@ -1113,21 +1113,22 @@ static void test_controller(void) {
     /* Chain. */
     press(&c, BTN_SEQ);
     CHECK(composer_page(&c) == PG_CHAIN);
-    press(&c, BTN_SELECT); /* add a tile after the cursor */
+    press(&c, BTN_SELECT); /* add the NEXT pattern after the cursor */
     CHECK(s.sequences[0].item_count == 2 && c.tile == 1);
-    turn(&c, ENC_K1, 1); /* tile pattern p1 -> p2 */
     CHECK(strcmp(s.sequences[0].items[1].pattern_name, "p2") == 0);
+    turn(&c, ENC_K1, 1); /* tile pattern p2 -> p3 */
+    CHECK(strcmp(s.sequences[0].items[1].pattern_name, "p3") == 0);
     turn(&c, ENC_K2, 1);
-    CHECK(song_contains(&s, "seq s1 = p1 p2:oct(1)\n"));
+    CHECK(song_contains(&s, "seq s1 = p1 p3:oct(1)\n"));
     composer_button(&c, BTN_EDIT, 1, g_now);
     turn(&c, ENC_CURSOR, -1); /* EDIT + cursor moves the tile */
     composer_button(&c, BTN_EDIT, 0, g_now);
-    CHECK(c.tile == 0 && song_contains(&s, "seq s1 = p2:oct(1) p1\n"));
+    CHECK(c.tile == 0 && song_contains(&s, "seq s1 = p3:oct(1) p1\n"));
     turn(&c, ENC_CURSOR, 1);
     composer_button(&c, BTN_EDIT, 1, g_now);
     press(&c, BTN_SELECT); /* EDIT + SELECT removes */
     composer_button(&c, BTN_EDIT, 0, g_now);
-    CHECK(s.sequences[0].item_count == 1 && song_contains(&s, "seq s1 = p2:oct(1)\n"));
+    CHECK(s.sequences[0].item_count == 1 && song_contains(&s, "seq s1 = p3:oct(1)\n"));
     turn(&c, ENC_K3, 1); /* bind channel 1 to the next sequence */
     CHECK(strcmp(s.channels[0].ref_names[0], "s2") == 0);
     turn(&c, ENC_K3, -1);

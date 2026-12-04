@@ -61,10 +61,10 @@
 |                        |
 |------------------------|
 |PG 1/1  2 TILES         |
-|SEL ADD  EDIT+SEL REMOVE|
+|SEL ADD NEXT  EDIT+SEL R|
 |K1 PATTERN            P1|
 |K2 OCTAVE              0|
-|K3 SEQUENCE           S1|
+|K3 BIND SEQ           S1|
 |K4 CHANNEL          CH 1|
 |HOLD HOME FOR HELP      |
 |                        |
