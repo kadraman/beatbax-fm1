@@ -369,6 +369,8 @@ static void draw_message(const composer_t *c, grid_t *g, uint32_t now_ms, const 
     if (cut < len) {
         const char *rest = t + cut + (t[cut] == ' ' ? 1 : 0);
         grid_field(g, 0, SCREEN_MESSAGE_ROW + 1, GRID_COLS, rest, A_TOAST);
+    } else if (c->status[0] != '\0') {
+        grid_field_right(g, 0, SCREEN_MESSAGE_ROW + 1, GRID_COLS, c->status, A_DIM);
     }
 }
 

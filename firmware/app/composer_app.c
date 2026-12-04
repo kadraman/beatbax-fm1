@@ -56,6 +56,7 @@
 #include "gb_stream.h"
 #include "song_model.h"
 #include "song_parse.h"
+#include "bax_libc.h"
 
 #include "composer.h"
 #include "controls.h"
@@ -90,6 +91,9 @@ static volatile uint32_t ms;
 static volatile uint32_t feed_in_isr;     /* set while a long compile runs */
 static volatile uint32_t rt_busy;         /* main loop owns g_stream / the blob: callback is silent */
 static volatile int32_t master_q15 = 32767;
+#ifdef GB_DEBUG_CAPTURE
+static volatile uint32_t dbg_max_ticks; /* worst-case composer_fill cost, in ticks (24 ticks/us) */
+#endif
 
 static int32_t audio_buf[SAMPLES_PER_HALF * AUDIO_HALVES] __attribute__((aligned(8)));
 
@@ -143,6 +147,9 @@ static RAMFN void composer_fill(int32_t *dst, uint32_t frames)
     gb_sample_t mono[GB_STREAM_MAX_BLOCK];
     int32_t gain = master_q15;
     uint32_t i;
+#ifdef GB_DEBUG_CAPTURE
+    uint32_t t0 = fm1_ticks();
+#endif
 
     if (rt_busy) {
         for (i = 0; i < frames * 2u; i++)
@@ -191,6 +198,13 @@ static RAMFN void composer_fill(int32_t *dst, uint32_t frames)
         dst[i * 2u] = s;
         dst[i * 2u + 1u] = s;
     }
+#ifdef GB_DEBUG_CAPTURE
+    {
+        uint32_t dt = (uint32_t)(fm1_ticks() - t0);
+        if (dt > dbg_max_ticks)
+            dbg_max_ticks = dt;
+    }
+#endif
 }
 
 void fm1_alnk0_irq(void)
@@ -571,6 +585,17 @@ static void app_main(void)
         composer_set_playing(&g_comp, g_stream.playing);
         composer_set_playhead(&g_comp, g_stream.playing ? (uint32_t)g_stream.frame : 0u,
                               blob_ok ? g_blob.total_frames : 0u);
+
+#ifdef GB_DEBUG_CAPTURE
+        {
+            static uint32_t shown_max = ~0u;
+            uint32_t max_us = dbg_max_ticks / FM1_TICKS_PER_US;
+            if (max_us != shown_max) {
+                shown_max = max_us;
+                bax_snprintf(g_comp.status, sizeof(g_comp.status), "MAX %u US", (unsigned)max_us);
+            }
+        }
+#endif
 
         if (g_comp.redraw || now - last_draw >= 50u) {
             last_draw = now;

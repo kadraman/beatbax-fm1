@@ -99,6 +99,7 @@ typedef struct {
     uint8_t toast_on;
     uint8_t new_song_arm;   /* NEW SONG confirm armed */
     uint32_t new_song_at;   /* when armed (ms) */
+    char status[16];        /* persistent status line ("" = none), e.g. "MAX 1234 US" */
     uint32_t now;          /* last time seen (ms) */
 } composer_t;
 
