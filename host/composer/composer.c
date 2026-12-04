@@ -459,7 +459,7 @@ static void move_step(composer_t *c, int delta) {
 static void fx_knob(composer_t *c, int k, int d) {
     switch (k) {
         case 0: {
-            int n = (int)fx_list_count(c->song);
+            int n = (int)composer_fx_count(c->song);
             c->fx_pick = (uint8_t)clampi((int)c->fx_pick + d, 0, n - 1);
             body(c);
             break;
@@ -762,8 +762,18 @@ static void select_button(composer_t *c) {
         }
         case PG_FX:
             if (need_pattern(c)) {
-                edit_status_t st = edit_pattern_set_effect(c->song, c->pat, c->step,
-                                                           fx_list_name(c->song, c->fx_pick));
+                edit_status_t st;
+                size_t base = fx_list_count(c->song);
+                if (c->fx_pick < base) {
+                    st = edit_pattern_set_effect(c->song, c->pat, c->step, fx_list_name(c->song, c->fx_pick));
+                } else {
+                    /* NEW VIBRATO / NEW ARPEGGIO: create the named effect and apply it. */
+                    bax_effect_type_t type = c->fx_pick == base ? BAX_EFFECT_VIBRATO : BAX_EFFECT_ARPEGGIO;
+                    size_t idx;
+                    st = edit_effect_new(c->song, type, &idx);
+                    if (st == EDIT_OK)
+                        st = edit_pattern_set_effect(c->song, c->pat, c->step, c->song->effects[idx].name);
+                }
                 done(c, st);
                 if (st == EDIT_OK) {
                     nav_back(&c->nav);
@@ -961,11 +971,14 @@ void composer_set_playhead(composer_t *c, uint32_t pos, uint32_t total) {
 }
 
 size_t composer_fx_count(const bax_song_t *song) {
-    return fx_list_count(song);
+    return fx_list_count(song) + 2; /* NONE, named effects, NEW VIBRATO, NEW ARPEGGIO */
 }
 
 const char *composer_fx_name(const bax_song_t *song, size_t n) {
-    return fx_list_name(song, n);
+    size_t base = fx_list_count(song);
+    if (n < base) return fx_list_name(song, n);
+    if (n == base) return "NEW VIBRATO";
+    return "NEW ARPEGGIO";
 }
 
 uint8_t composer_take_events(composer_t *c) {

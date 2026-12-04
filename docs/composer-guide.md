@@ -21,7 +21,7 @@ Game Boy chiptune composer · one `.bax` song · fully graphical (no text editor
 
 ## Navigate
 
-`SEQ` = next screen → **Song → Pattern → Chain → Instrument → Mix → Song**
+`SEQ` = next screen → **Song → Pattern → Sequence → Instrument → Mix → Song**
 `HOME` = back · **hold `HOME`** = help card (cycles every 2 s)
 
 ## The 5 screens — what K1–K4 edit
@@ -30,13 +30,13 @@ Game Boy chiptune composer · one `.bax` song · fully graphical (no text editor
 |--------|-----------|------------|------------|------------|------------|
 | SONG | Tempo | Steps/bar | Channel | Instrument | open channel |
 | PATTERN | Note | Length † | Pattern | Effect † | clear step |
-| CHAIN | Pattern | Octave | BIND SEQ | Channel | add next pat |
+| SEQUENCE | Pattern | Octave | BIND SEQ | Channel | add next pat |
 | INSTRUMENT | Duty · WaveVol · Width | Volume | Instrument | Length | use for channel |
 | MIX | Level | Mute | Solo | Channel | mute |
 
 † Pattern **Length** and **Effect** apply only to a note's *first* step — on a rest you get "STEP IS NOT A NOTE", inside a held note "INSIDE A LONGER NOTE" (edit the note's first step instead).
 
-**Chain** = one channel's order list (`channel N => inst X seq Y`): a list of pattern tiles, each optionally transposed (`:oct(n)`). `SEL` appends the *next* pattern after the cursor; `EDIT`+`SEL` removes a tile; the SELECT knob moves the cursor. K3 **BIND SEQ** re-binds the channel to a different sequence (advanced — normally leave it alone).
+**Sequence** = one channel's order list (`channel N => inst X seq Y`): a list of pattern tiles, each optionally transposed (`:oct(n)`). `SEL` appends the *next* pattern after the cursor; `EDIT`+`SEL` removes a tile; the SELECT knob moves the cursor. K3 **BIND SEQ** re-binds the channel to a different sequence (advanced — normally leave it alone).
 
 ## Detail pages (jump buttons)
 
@@ -49,11 +49,13 @@ Game Boy chiptune composer · one `.bax` song · fully graphical (no text editor
 | `ARP` | Arpeggio | Semi1 / Semi2 / Semi3 / Effect |
 | `GLO` | Song settings | Tempo / Steps-bar / Root / Mode · **`SEL` = NEW SONG** |
 
+**Effects:** `FX` lists all named effects plus **NEW VIBRATO** / **NEW ARPEGGIO** — `SELECT` applies (or creates-and-applies) to the note at the cursor. Shape them on `LFO` (vibrato) / `ARP` (arpeggio). On Pattern, K4 (KNOB4) cycles a note's effect.
+
 ## Buttons, combos & sequences
 
 - `PLAY` play / stop · `OCT−`/`OCT+` octave · `EDIT` hold = modifier · `SAVE`/`REC` = stubs (006/007)
 - **`EDIT` + `SEL`** = context action (hold note / remove tile / solo)
-- **`EDIT` + SELECT knob** = move tile (Chain)
+- **`EDIT` + SELECT knob** = move tile (Sequence)
 - **`SEL` on GLO** = **NEW SONG** (blank 4-channel song)
 
 ## Tips

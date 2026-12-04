@@ -36,9 +36,9 @@ instruments (lead, harmony, bass, hat).
 - K1 (KNOB1) = **nudge note** (semitone) · K2 = **length** · K3 = **pattern** · K4 = **effect**.
 - `SEL` = clear step (rest) · `EDIT`+`SEL` = hold the note.
 
-## 5. Arrange the order — Chain screen
+## 5. Arrange the order — Sequence screen
 
-`SEQ` → **Chain** — one channel's order list of pattern tiles.
+`SEQ` → **Sequence** — one channel's order list of pattern tiles (what BeatBax calls `seq`).
 
 - `SEL` = **append the next pattern** after the cursor.
 - `EDIT`+`SEL` = remove a tile.
@@ -47,9 +47,13 @@ instruments (lead, harmony, bass, hat).
 
 ## 6. Add effects
 
-- On a **note** in Pattern: K4 (KNOB4) cycles a named effect (vib/arp/port/…).
-- `LFO` = vibrato page (K1 depth, K2 rate, K3 waveform).
-- `ARP` = arpeggio page (K1–K3 semitone offsets).
+Effects are *named* things a note references. To put one on a note:
+
+1. On Pattern, put the cursor on the note, press `FX`.
+2. `SELECT` on **NEW VIBRATO** / **NEW ARPEGGIO** (creates it *and* applies it), or on an existing effect to re-use it.
+3. Shape it: `LFO` = vibrato (K1 depth, K2 rate, K3 waveform) · `ARP` = arpeggio (K1–K3 semitones).
+
+Shortcut: K4 (KNOB4) on Pattern cycles the note's effect through the existing ones.
 
 ## 7. Mix — Mix screen
 

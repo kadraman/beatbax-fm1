@@ -1229,6 +1229,21 @@ static void test_controller(void) {
     CHECK(song_contains(&s, "effect arp1 = arp:4,7,7"));
     press(&c, BTN_HOME);
 
+    /* The FX picker also lists NEW VIBRATO / NEW ARPEGGIO to create-and-apply. */
+    CHECK(composer_fx_count(&s) == 6); /* NONE, vib1, vib2, arp1, NEW VIB, NEW ARP */
+    CHECK(strcmp(composer_fx_name(&s, 4), "NEW VIBRATO") == 0);
+    CHECK(strcmp(composer_fx_name(&s, 5), "NEW ARPEGGIO") == 0);
+    nav_goto(&c.nav, SCREEN_PATTERN);
+    c.pat = 0;
+    c.step = 0;
+    press(&c, BTN_FX);
+    turn(&c, ENC_K1, 5); /* highlight NEW ARPEGGIO */
+    CHECK(c.fx_pick == 5);
+    press(&c, BTN_SELECT);
+    CHECK(strcmp(tok(&s, 0, 0)->effect_name, "arp2") == 0);
+    CHECK(edit_effect_count(&s, BAX_EFFECT_ARPEGGIO) == 2);
+    CHECK(composer_page(&c) == PG_PATTERN);
+
     /* Scale and song-level pages. */
     nav_open(&c.nav, PG_SCALE);
     CHECK(composer_page(&c) == PG_SCALE);

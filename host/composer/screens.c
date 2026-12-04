@@ -538,7 +538,7 @@ static void draw_chain(const composer_t *c, grid_t *g) {
     bax_snprintf(buf, sizeof(buf), "CH%d %s", c->channel + 1, ii >= 0 ? s->instruments[ii].name : "(NONE)");
     grid_field(g, 0, 1, 14, buf, A_TEXT);
     if (!sq) {
-        grid_field(g, 0, 3, GRID_COLS, "CHAIN NOT EDITABLE:", A_WARN);
+        grid_field(g, 0, 3, GRID_COLS, "SEQUENCE NOT EDITABLE:", A_WARN);
         grid_field(g, 0, 4, GRID_COLS, edit_status_text(st), A_WARN);
         return;
     }

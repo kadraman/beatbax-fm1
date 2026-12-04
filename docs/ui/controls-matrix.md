@@ -99,7 +99,7 @@ K1-K4 labels: TEMPO, STEPS/BAR, CHANNEL, INSTRUMENT
 
 K1-K4 labels: NOTE, LENGTH, PATTERN, EFFECT
 
-## CHAIN
+## SEQUENCE
 
 | control | job |
 |---|---|

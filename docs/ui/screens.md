@@ -46,9 +46,9 @@
 |                        |
 +------------------------+
 
-[CHAIN]
+[SEQUENCE]
 +------------------------+
-|CHAIN           O+0 STOP|
+|SEQUENCE        O+0 STOP|
 |CH1 LEAD          SEQ S1|
 |                        |
 | 1 P1                   |
@@ -197,8 +197,8 @@
 | (NONE)                 |
 | VIB1                   |
 | ARP1                   |
-|                        |
-|                        |
+| NEW VIBRATO            |
+| NEW ARPEGGIO           |
 |                        |
 |                        |
 |                        |
