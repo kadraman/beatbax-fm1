@@ -56,7 +56,6 @@
 #include "gb_stream.h"
 #include "song_model.h"
 #include "song_parse.h"
-#include "bax_libc.h"
 
 #include "composer.h"
 #include "controls.h"
@@ -93,6 +92,18 @@ static volatile uint32_t rt_busy;         /* main loop owns g_stream / the blob:
 static volatile int32_t master_q15 = 32767;
 #ifdef GB_DEBUG_CAPTURE
 static volatile uint32_t dbg_max_ticks; /* worst-case composer_fill cost, in ticks (24 ticks/us) */
+
+/* Write "MAX nnn US" (decimal n) into buf without pulling in bax_libc.h
+ * (its memset/memcpy/memcmp declarations clash with the BSP's libc.c). */
+static void fmt_max_us(char *buf, size_t cap, uint32_t us) {
+    char tmp[10];
+    uint32_t n = 0, i = 0;
+    do { tmp[n++] = (char)('0' + (us % 10u)); us /= 10u; } while (us && n < 10u);
+    if (cap > 4) { buf[i++] = 'M'; buf[i++] = 'A'; buf[i++] = 'X'; buf[i++] = ' '; }
+    while (n && i + 1 < cap) buf[i++] = tmp[--n];
+    if (i + 3 < cap) { buf[i++] = ' '; buf[i++] = 'U'; buf[i++] = 'S'; }
+    buf[i] = '\0';
+}
 #endif
 
 static int32_t audio_buf[SAMPLES_PER_HALF * AUDIO_HALVES] __attribute__((aligned(8)));
@@ -592,7 +603,7 @@ static void app_main(void)
             uint32_t max_us = dbg_max_ticks / FM1_TICKS_PER_US;
             if (max_us != shown_max) {
                 shown_max = max_us;
-                bax_snprintf(g_comp.status, sizeof(g_comp.status), "MAX %u US", (unsigned)max_us);
+                fmt_max_us(g_comp.status, sizeof(g_comp.status), max_us);
             }
         }
 #endif
