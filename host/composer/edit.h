@@ -197,13 +197,14 @@ int edit_channel_first_pattern(const bax_song_t *song, int ch);
 
 typedef struct {
     uint8_t mute; /* bit n set: channel n muted */
-    uint8_t solo; /* bit n set: channel n soloed */
+    uint8_t solo; /* bit n set: channel n soloed (at most one; solo is exclusive) */
 } mix_state_t;
 
 void mix_reset(mix_state_t *mix);
 void mix_toggle_mute(mix_state_t *mix, int ch);
 void mix_toggle_solo(mix_state_t *mix, int ch);
-/* Channels that sound: soloed channels if any, minus muted ones. Bit n = channel n. */
+/* Channels that sound: the soloed channel if any (solo overrides mute), else
+ * every channel minus muted ones. Bit n = channel n. */
 uint8_t mix_audible_mask(const mix_state_t *mix);
 
 #ifdef __cplusplus

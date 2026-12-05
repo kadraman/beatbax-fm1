@@ -931,15 +931,16 @@ static void test_mix(void) {
     CHECK(mix_audible_mask(&m) == 0x0D);
     mix_toggle_solo(&m, 2);
     CHECK(mix_audible_mask(&m) == 0x04);
-    mix_toggle_solo(&m, 1); /* soloed but muted: still silent */
-    CHECK(mix_audible_mask(&m) == 0x04);
+    mix_toggle_solo(&m, 1); /* exclusive: unsolos 2; solo overrides mute */
+    CHECK(mix_audible_mask(&m) == 0x02);
     mix_toggle_mute(&m, 1);
-    CHECK(mix_audible_mask(&m) == 0x06);
-    mix_toggle_solo(&m, 2);
-    mix_toggle_solo(&m, 1);
+    CHECK(mix_audible_mask(&m) == 0x02);
+    mix_toggle_solo(&m, 1); /* unsolo 1 -> all audible again */
     CHECK(mix_audible_mask(&m) == 0x0F);
     mix_toggle_mute(&m, 9); /* out of range: ignored */
     CHECK(m.mute == 0);
+    mix_toggle_solo(&m, 9);
+    CHECK(m.solo == 0);
     mix_reset(&m);
     CHECK(m.mute == 0 && m.solo == 0);
 }

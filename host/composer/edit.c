@@ -1122,12 +1122,18 @@ void mix_toggle_mute(mix_state_t *mix, int ch) {
 }
 
 void mix_toggle_solo(mix_state_t *mix, int ch) {
-    if (valid_channel(ch)) mix->solo ^= (uint8_t)(1u << ch);
+    /* Solo is exclusive: soloing a channel unsolos the others. */
+    if (!valid_channel(ch)) return;
+    uint8_t bit = (uint8_t)(1u << ch);
+    mix->solo = (mix->solo & bit) ? 0 : bit;
 }
 
 uint8_t mix_audible_mask(const mix_state_t *mix) {
-    uint8_t base = mix->solo ? mix->solo : 0x0F;
-    return (uint8_t)(base & ~mix->mute & 0x0F);
+    /* Solo takes precedence over mute: a soloed channel sounds even if it was
+     * muted (mute is otherwise honoured while solo is clear). Solo is exclusive
+     * (see mix_toggle_solo), so it is at most a single channel. */
+    if (mix->solo) return mix->solo & 0x0F;
+    return (uint8_t)(0x0F & ~mix->mute);
 }
 
 /* ------------------------------------------------------------------------ */
