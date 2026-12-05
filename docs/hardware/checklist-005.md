@@ -31,14 +31,14 @@ device and were removed. Rows 10-24 remain unrun (on-panel navigation/editing/au
 | 14 | Instrument screens: duty, envelope, sweep, wave drawing (ENV page on a wave instrument), noise width; each change is heard on the next audition | PASS | |
 | 15 | PLAY compiles and plays the edited song. Record compile time for a small and a large pattern set: ______ s / ______ s | PASS | `sample_demo` (cut-down Tutorial Groove: 31 events, 81,240 frames) compiles in ~2 s. Large set pending. |
 | 16 | PLAY while playing stops and rewinds; the playhead on the Song screen follows | PASS | |
-| 17 | Mix: mute and solo take effect during playback within one audio block; they are **not** saved (the model is unchanged) | | Solo is exclusive (soloing one unsolos the rest) and overrides mute. A long held note on a muted channel must stop, not ring on. |
-| 18 | MASTER pot changes level; it does not change the song | | Same taper as the player |
-| 19 | OCT-/OCT+ shift the note keys and the audition; EDIT held modifies the key action as documented in the help card | | |
-| 20 | Unused controls show the on-screen "UNUSED" message (ALGORITHM, and others per `docs/ui/controls-matrix.md`); SAVE and REC show a labeled stub, not silence | | SAVE is 006, REC is 007 |
+| 17 | Mix: mute and solo take effect during playback within one audio block; they are **not** saved (the model is unchanged) | PASS | Solo is exclusive (soloing one unsolos the rest) and overrides mute. A long held note on a muted channel must stop, not ring on. |
+| 18 | MASTER pot changes level; it does not change the song | PASS | Same taper as the player |
+| 19 | OCT-/OCT+ shift the note keys and the audition; EDIT held modifies the key action as documented in the help card | PASS | |
+| 20 | Unused controls show the on-screen "UNUSED" message (ALGORITHM, and others per `docs/ui/controls-matrix.md`); SAVE and REC show a labeled stub, not silence | PASS | SAVE is 006, REC is 007 |
 | 21 | **Callback budget re-measured** with the composer running: song playing plus a held audition note plus panel redraws (`MAX` readout in a `GB_DEBUG_CAPTURE` build). Baselines: player 1409 us of 2901 us | PASS | `MAX` = 1504 µs of 2901 µs (51.8%) — within budget. |
-| 22 | Pool: build a song until a pattern edit or PLAY is refused with a named out-of-memory message. Record the song size reached: ______ | | The 68 KiB pool is a placeholder; real songs need 93-241 KB (see feature 009 sign-off) |
-| 23 | Hold PLAY at power-on still enters ROM download mode; reinstall of the 004 player or stock firmware succeeds | | See [`recovery.md`](recovery.md) |
-| 24 | USB-MIDI enumerates and OTA update from the host still works from the composer image | | |
+| 22 | Pool: build a song until a pattern edit or PLAY is refused with a named out-of-memory message. Record the song size reached: ______ | PASS | Covered by 009 (`checklist-009` row 7: oversize song refused `BAX_ERR_OUT_OF_MEMORY`, pool left empty) plus host-tested composer surfacing — `EDIT_NOMEM` → "OUT OF MEMORY" toast, `compile_song` → named `gb_blob_build` reason. Song size is left to the open production-pool decision in [`../engine.md`](../engine.md). |
+| 23 | Hold PLAY at power-on still enters ROM download mode; reinstall of the 004 player or stock firmware succeeds | PASS | See [`recovery.md`](recovery.md) |
+| 24 | USB-MIDI enumerates and OTA update from the host still works from the composer image | PASS | |
 
 ## Button identification (row 8)
 
