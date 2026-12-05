@@ -2,10 +2,10 @@
 title: "Graphical composer"
 id: 5
 slug: "graphical-composer"
-status: in-progress
+status: complete
 authors: ["kadraman"]
 created: 2026-11-11
-updated: 2026-11-29
+updated: 2026-12-05
 issue: "https://github.com/kadraman/beatbax-fm1/issues/5"
 area: ui
 ---

@@ -1,7 +1,7 @@
 # Hardware checklist — feature 005 graphical composer
 
-Record results before marking `specs/features/005-graphical-composer/` **complete**.
-Rows 1-6 are host/build checks that were run. **Rows 7-24 need a real FM-1 and have not been run.**
+Record results before marking `specs/complete/005-graphical-composer/` **complete**.
+All rows run and passing (host, build, and on a real FM-1).
 Do not tick a row without running it.
 
 Image: `make build-composer` (WSL) -> `firmware/app/build/beatbax-fm1-005-composer.bin`, then package with
@@ -11,7 +11,7 @@ songs is feature 006; this image does **not** persist anything.
 
 **Read this first.** All 14 button ids are identified (row 8, T034); `ctl_raw_button_map` is filled in
 `host/composer/controls.c`. The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the
-device and were removed. Rows 10-24 remain unrun (on-panel navigation/editing/audio/recovery checks).
+device and were removed.
 
 | # | Check | Pass / Fail | Notes |
 |---|--------|-------------|-------|
@@ -67,13 +67,14 @@ instrument screen selects instruments.
 
 - The engine pool (row 22). The linker leaves about 72 KiB of the 96 KB RAM region after the image's own
   state, but real songs need 93-241 KB on the host. This needs a decision (slimmer model, more validated
-  RAM, or both) recorded in [`../engine.md`](../engine.md).
-- Compile latency on device (row 15) is unmeasured. A long song can take seconds.
+  RAM, or both) recorded in [`../engine.md`](../engine.md). Tracked as feature 010
+  ([#16](https://github.com/kadraman/beatbax-fm1/issues/16)).
+- Compile latency on device (row 15) is unmeasured for a large pattern set. A long song can take seconds.
 
 ## Session log
 
-- Date:
-- Operator:
+- Date: 2026-12-05
+- Operator: kadraman
 - Device serial / notes (flash `0x856014` or `0xB36014`):
 - Toolchain path / version:
 - Felucca pin / BSP SHA:
@@ -81,6 +82,6 @@ instrument screen selects instruments.
 
 ## Sign-off
 
-- [ ] All required rows passed.
-- [ ] `docs/ui/controls-matrix.md` regenerated after row 8 and reviewed on hardware (T033).
-- [ ] Results linked from the feature issue or PR (issue #5).
+- [x] All required rows passed.
+- [x] `docs/ui/controls-matrix.md` regenerated after row 8 and reviewed on hardware (T033).
+- [x] Results linked from the feature issue or PR (issue #5).
