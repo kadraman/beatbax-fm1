@@ -787,6 +787,18 @@ static void test_edit_patterns(void) {
     dump_song(&s, "pattern_edits");
     bax_song_free(&s);
 
+    /* A note may extend into trailing rests even at EDIT_PAT_MAX_STEPS;
+     * extending past the end is still refused. */
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    CHECK_ST(edit_pattern_resize(&s, 0, EDIT_PAT_MAX_STEPS), EDIT_OK);
+    CHECK(total_steps(&s, 0) == EDIT_PAT_MAX_STEPS);
+    CHECK_ST(edit_pattern_set_note(&s, 0, 252, 60), EDIT_OK);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 252, 4), EDIT_OK); /* absorbs rests 253-255 */
+    CHECK(total_steps(&s, 0) == EDIT_PAT_MAX_STEPS);
+    CHECK_ST(edit_pattern_set_duration(&s, 0, 252, 5), EDIT_RANGE); /* would reach 257 */
+    bax_song_free(&s);
+
     /* Constructs the grid cannot show are refused with a named reason and left alone. */
     static const struct {
         const char *rhs;
@@ -1113,6 +1125,8 @@ static void test_controller(void) {
     composer_note_key(&c, 3, 1);
     CHECK(composer_page(&c) == PG_PATTERN);
     CHECK((composer_take_events(&c) & CEV_AUDITION_ON) == 0);
+    composer_note_key(&c, 3, 0); /* release while help is open still stops the audition */
+    CHECK((composer_take_events(&c) & CEV_AUDITION_OFF) != 0);
     g_now += NAV_HELP_HOLD_MS + 50;
     composer_button(&c, BTN_HOME, 0, g_now);
     CHECK(!c.nav.help && composer_page(&c) == PG_PATTERN);

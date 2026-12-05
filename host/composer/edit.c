@@ -757,7 +757,8 @@ static edit_status_t put_token(bax_song_t *song, size_t pat_idx, size_t step,
     }
 
     size_t need = new_span - old_span;
-    if (l.total - old_span + new_span > EDIT_PAT_MAX_STEPS) return EDIT_RANGE;
+    size_t result_len = l.total > l.head + new_span ? l.total : l.head + new_span;
+    if (result_len > EDIT_PAT_MAX_STEPS) return EDIT_RANGE;
     size_t k = 0;
     for (size_t j = l.tok + 1; j < pat->token_count && k < need; j++) {
         if (steps_token_advance(&pat->tokens[j]) == 0) continue;

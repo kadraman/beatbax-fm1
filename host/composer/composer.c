@@ -301,8 +301,9 @@ static void song_knob(composer_t *c, int k, int d) {
             }
             int cur = edit_channel_inst_index(c->song, c->channel);
             int next = clampi((cur < 0 ? 0 : cur) + d, 0, (int)c->song->instrument_count - 1);
-            if (edit_channel_set_inst(c->song, c->channel, (size_t)next) == EDIT_OK) c->inst = (int16_t)next;
-            done(c, EDIT_OK);
+            edit_status_t st = edit_channel_set_inst(c->song, c->channel, (size_t)next);
+            if (st == EDIT_OK) c->inst = (int16_t)next;
+            done(c, st);
             break;
         }
     }
@@ -888,11 +889,12 @@ void composer_raw_button(composer_t *c, int raw_id, int pressed, uint32_t now_ms
 /* ------------------------------------------------------------------------ */
 
 void composer_note_key(composer_t *c, int key_index, int pressed) {
-    if (key_index < 0 || key_index >= CTL_NOTE_KEYS || c->nav.help) return;
+    if (key_index < 0 || key_index >= CTL_NOTE_KEYS) return;
     if (!pressed) {
         c->events |= CEV_AUDITION_OFF;
         return;
     }
+    if (c->nav.help) return;
     int midi = steps_key_midi(key_index, c->octave);
     page_t page = composer_page(c);
     bool inst_page = page == PG_INSTRUMENT || page == PG_INST_LIST || page == PG_ENV;
