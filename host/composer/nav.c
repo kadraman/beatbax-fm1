@@ -18,7 +18,7 @@
 
 static const char *const k_page_names[PG_COUNT] = {
     "SONG", "PATTERN", "SEQUENCE", "INSTRUMENT", "MIX",
-    "INSTRUMENTS", "ENVELOPE", "VIBRATO", "EFFECTS", "ARPEGGIO", "SCALE", "SETTINGS"
+    "ENVELOPE", "VIBRATO", "EFFECTS", "ARPEGGIO", "SETTINGS"
 };
 
 void nav_init(nav_t *nav) {

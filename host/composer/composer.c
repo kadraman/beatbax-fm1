@@ -377,16 +377,6 @@ static void instrument_knob(composer_t *c, int k, int d) {
     }
 }
 
-static void inst_list_knob(composer_t *c, int k, int d) {
-    int voice = composer_voice(c);
-    switch (k) {
-        case 0: instrument_select_knob(c, d); break;
-        case 1: inst_adjust(c, primary_param(voice), 0, d); break;
-        case 2: inst_adjust(c, IP_VOL, 0, d); break;
-        default: select_channel(c, c->channel + d); break;
-    }
-}
-
 static void env_knob(composer_t *c, int k, int d) {
     if (k == 3) {
         /* K4 had no per-envelope meaning; instrument selection lives on the
@@ -473,8 +463,8 @@ static void fx_knob(composer_t *c, int k, int d) {
     }
 }
 
-static void scale_global_knob(composer_t *c, int k, int d, bool scale_first) {
-    int which = scale_first ? k : (k + 2) & 3; /* GLOBAL: tempo, spb, root, mode */
+static void scale_global_knob(composer_t *c, int k, int d) {
+    int which = (k + 2) & 3; /* GLOBAL: tempo, steps per bar, root, mode */
     switch (which) {
         case 0: done(c, edit_scale_adjust_root(c->song, d)); break;
         case 1: done(c, edit_scale_adjust_mode(c->song, d)); break;
@@ -515,13 +505,11 @@ static void knob(composer_t *c, int k, int d) {
         case PG_CHAIN: chain_knob(c, k, d); break;
         case PG_INSTRUMENT: instrument_knob(c, k, d); break;
         case PG_MIX: mix_knob(c, k, d); break;
-        case PG_INST_LIST: inst_list_knob(c, k, d); break;
         case PG_ENV: env_knob(c, k, d); break;
         case PG_LFO: lfo_knob(c, k, d); break;
         case PG_FX: fx_knob(c, k, d); break;
         case PG_ARP: arp_knob(c, k, d); break;
-        case PG_SCALE: scale_global_knob(c, k, d, true); break;
-        case PG_GLOBAL: scale_global_knob(c, k, d, false); break;
+        case PG_GLOBAL: scale_global_knob(c, k, d); break;
         default: break;
     }
 }
@@ -570,7 +558,6 @@ static void cursor_enc(composer_t *c, int d) {
             chain_cursor(c, d);
             break;
         case PG_INSTRUMENT:
-        case PG_INST_LIST:
             instrument_select_knob(c, d);
             break;
         case PG_ENV:
@@ -724,13 +711,8 @@ static void select_button(composer_t *c) {
             break;
         }
         case PG_INSTRUMENT:
-        case PG_INST_LIST:
             if (need_instrument(c)) {
                 done(c, edit_channel_set_inst(c->song, c->channel, (size_t)c->inst));
-                if (composer_page(c) == PG_INST_LIST) {
-                    nav_back(&c->nav);
-                    c->redraw |= CW_ALL;
-                }
             }
             break;
         case PG_MIX:
@@ -784,13 +766,6 @@ static void select_button(composer_t *c) {
                 }
             }
             break;
-        case PG_SCALE: {
-            int r, m;
-            edit_status_t st = edit_scale_get(c->song, &r, &m);
-            if (st == EDIT_OK) st = edit_scale_set(c->song, r < 0 ? 0 : -1, m);
-            done(c, st);
-            break;
-        }
         case PG_GLOBAL:
             if (c->new_song_arm && (uint32_t)(c->now - c->new_song_at) < COMPOSER_TOAST_MS * 2) {
                 c->new_song_arm = 0;
@@ -897,7 +872,7 @@ void composer_note_key(composer_t *c, int key_index, int pressed) {
     if (c->nav.help) return;
     int midi = steps_key_midi(key_index, c->octave);
     page_t page = composer_page(c);
-    bool inst_page = page == PG_INSTRUMENT || page == PG_INST_LIST || page == PG_ENV;
+    bool inst_page = page == PG_INSTRUMENT || page == PG_ENV;
     int inst = inst_page ? c->inst : edit_channel_inst_index(c->song, c->channel);
     if (page == PG_PATTERN && c->pat >= 0) {
         /* The pattern's own channel is whichever channel is selected. */

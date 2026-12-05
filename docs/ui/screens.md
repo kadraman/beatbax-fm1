@@ -118,30 +118,6 @@
 |                        |
 +------------------------+
 
-[INSTRUMENTS]
-+------------------------+
-|INSTRUMENTS     O+0 STOP|
-|                        |
-| LEAD       PULSE1  CH1 |
-| HARMONY    PULSE2  CH2 |
-| BASS       WAVE    CH3 |
-| HAT        NOISE   CH4 |
-|                        |
-|                        |
-|                        |
-|                        |
-|                        |
-|------------------------|
-|SELECT: USE ON CHANNEL  |
-|                        |
-|K1 INSTRUMENT       LEAD|
-|K2 DUTY              50%|
-|K3 VOLUME           AUTO|
-|K4 CHANNEL          CH 1|
-|HOLD HOME FOR HELP      |
-|                        |
-+------------------------+
-
 [ENVELOPE]
 +------------------------+
 |ENVELOPE        O+0 STOP|
@@ -234,30 +210,6 @@
 |K2 SEMI 2              7|
 |K3 SEMI 3            OFF|
 |K4 EFFECT           ARP1|
-|HOLD HOME FOR HELP      |
-|                        |
-+------------------------+
-
-[SCALE]
-+------------------------+
-|SCALE           O+0 STOP|
-|                        |
-|SCALE OFF -             |
-|                        |
-|SELECT: SCALE ON / OFF  |
-|                        |
-|                        |
-|                        |
-|                        |
-|                        |
-|                        |
-|                        |
-|                        |
-|                        |
-|K1 ROOT              OFF|
-|K2 MODE                -|
-|K3 TEMPO             120|
-|K4 STEPS/BAR          16|
 |HOLD HOME FOR HELP      |
 |                        |
 +------------------------+

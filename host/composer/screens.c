@@ -247,12 +247,6 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
             else bax_snprintf(buf, (size_t)cap, "CH %d", c->channel + 1);
             break;
         }
-        case PG_INST_LIST:
-            if (k == 0) inst_name_value(c, idx, buf, cap);
-            else if (k == 1) primary_value(c, idx, buf, cap);
-            else if (k == 2) vol_value(c, idx, buf, cap);
-            else bax_snprintf(buf, (size_t)cap, "CH %d", c->channel + 1);
-            break;
         case PG_ENV: {
             const bax_instrument_t *in = inst_at(c, idx);
             if (k == 3) {
@@ -308,10 +302,9 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
                 else bax_snprintf(buf, (size_t)cap, "%d", v);
             }
             break;
-        case PG_SCALE:
         case PG_GLOBAL: {
             scale_values(c, &root, &mode);
-            int which = page == PG_SCALE ? k : (k + 2) & 3; /* mirrors scale_global_knob */
+            int which = (k + 2) & 3; /* tempo, steps per bar, root, mode */
             if (which == 0) bax_snprintf(buf, (size_t)cap, "%s", root);
             else if (which == 1) bax_snprintf(buf, (size_t)cap, "%s", mode);
             else if (which == 2) bax_snprintf(buf, (size_t)cap, "%d", s->bpm);
@@ -639,35 +632,6 @@ static void draw_mix(const composer_t *c, grid_t *g) {
     }
 }
 
-static void draw_inst_list(const composer_t *c, grid_t *g) {
-    const bax_song_t *s = c->song;
-    if (s->instrument_count == 0) {
-        grid_field(g, 0, 2, GRID_COLS, "NO INSTRUMENTS", A_WARN);
-        return;
-    }
-    size_t page = (size_t)(c->inst < 0 ? 0 : c->inst) / LIST_ROWS;
-    for (size_t i = 0; i < LIST_ROWS; i++) {
-        size_t n = page * LIST_ROWS + i;
-        int row = 2 + (int)i;
-        if (n >= s->instrument_count) break;
-        const bax_instrument_t *in = &s->instruments[n];
-        uint8_t a = (int)n == c->inst ? A_CURSOR : A_TEXT;
-        grid_fill(g, 0, row, GRID_COLS, ' ', a);
-        grid_field(g, 1, row, 11, in->name, a);
-        grid_field(g, 12, row, 6, voice_name(in->type), (int)n == c->inst ? A_CURSOR : A_GREY);
-        for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
-            if (edit_channel_inst_index(s, ch) == (int)n) {
-                char t[8];
-                bax_snprintf(t, sizeof(t), "CH%d", ch + 1);
-                grid_field(g, 20, row, 4, t, (int)n == c->inst ? A_CURSOR : A_GOOD);
-                break;
-            }
-        }
-    }
-    grid_fill(g, 0, 11, GRID_COLS, '-', A_DIM);
-    grid_field(g, 0, 12, GRID_COLS, "SELECT: USE ON CHANNEL", A_DIM);
-}
-
 static void draw_lfo(const composer_t *c, grid_t *g) {
     const bax_song_t *s = c->song;
     if (c->vib_eff < 0) {
@@ -729,23 +693,20 @@ static void draw_fx(const composer_t *c, grid_t *g) {
     grid_field(g, 0, 13, GRID_COLS, "SELECT APPLIES", A_DIM);
 }
 
-static void draw_scale_global(const composer_t *c, grid_t *g, int global) {
+static void draw_scale_global(const composer_t *c, grid_t *g) {
     const char *root, *mode;
     scale_values(c, &root, &mode);
     char buf[40];
     int row = 2;
-    if (global) {
-        bax_snprintf(buf, sizeof(buf), "TEMPO %d BPM", c->song->bpm);
-        grid_text(g, 0, row++, buf, A_TEXT);
-        bax_snprintf(buf, sizeof(buf), "%d STEPS PER BAR", c->song->steps_per_bar);
-        grid_text(g, 0, row++, buf, A_TEXT);
-        bax_snprintf(buf, sizeof(buf), "CHIP %s", c->song->chip == BAX_CHIP_GAMEBOY ? "GAMEBOY" : "OTHER");
-        grid_text(g, 0, row++, buf, A_GREY);
-        row++;
-    }
+    bax_snprintf(buf, sizeof(buf), "TEMPO %d BPM", c->song->bpm);
+    grid_text(g, 0, row++, buf, A_TEXT);
+    bax_snprintf(buf, sizeof(buf), "%d STEPS PER BAR", c->song->steps_per_bar);
+    grid_text(g, 0, row++, buf, A_TEXT);
+    bax_snprintf(buf, sizeof(buf), "CHIP %s", c->song->chip == BAX_CHIP_GAMEBOY ? "GAMEBOY" : "OTHER");
+    grid_text(g, 0, row++, buf, A_GREY);
+    row++;
     bax_snprintf(buf, sizeof(buf), "SCALE %s %s", root, mode);
     grid_text(g, 0, row++, buf, A_TEXT);
-    if (!global) grid_field(g, 0, row + 1, GRID_COLS, "SELECT: SCALE ON / OFF", A_DIM);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -846,13 +807,11 @@ void screens_render(const composer_t *c, grid_t *g, uint32_t now_ms) {
         case PG_CHAIN: draw_chain(c, g); break;
         case PG_INSTRUMENT: draw_instrument(c, g, 0); break;
         case PG_MIX: draw_mix(c, g); break;
-        case PG_INST_LIST: draw_inst_list(c, g); break;
         case PG_ENV: draw_instrument(c, g, 1); break;
         case PG_LFO: draw_lfo(c, g); break;
         case PG_FX: draw_fx(c, g); break;
         case PG_ARP: draw_arp(c, g); break;
-        case PG_SCALE: draw_scale_global(c, g, 0); break;
-        case PG_GLOBAL: draw_scale_global(c, g, 1); break;
+        case PG_GLOBAL: draw_scale_global(c, g); break;
         default: break;
     }
     draw_knobs(c, g);

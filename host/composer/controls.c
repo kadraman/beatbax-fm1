@@ -98,32 +98,29 @@ static const char *const k_knobs[PG_COUNT][4] = {
     /* PG_CHAIN      */ { "PATTERN", "OCTAVE", "BIND SEQ", "CHANNEL" },
     /* PG_INSTRUMENT */ { "@PRIMARY", "VOLUME", "INSTRUMENT", "LENGTH" },
     /* PG_MIX        */ { "LEVEL", "MUTE", "SOLO", "CHANNEL" },
-    /* PG_INST_LIST  */ { "INSTRUMENT", "@PRIMARY", "VOLUME", "CHANNEL" },
     /* PG_ENV        */ { "@ENV1", "@ENV2", "@ENV3", "INSTRUMENT" },
     /* PG_LFO        */ { "DEPTH", "RATE", "WAVEFORM", "EFFECT" },
     /* PG_FX         */ { "EFFECT", "STEP", "PATTERN", "NOTE" },
     /* PG_ARP        */ { "SEMI 1", "SEMI 2", "SEMI 3", "EFFECT" },
-    /* PG_SCALE      */ { "ROOT", "MODE", "TEMPO", "STEPS/BAR" },
     /* PG_GLOBAL     */ { "TEMPO", "STEPS/BAR", "ROOT", "MODE" },
 };
 
 /* NULL = the control has no meaning on that page. */
 static const char *const k_cursor[PG_COUNT] = {
     "CHANNEL", "STEP", "TILE (EDIT: MOVE)", "INSTRUMENT", "CHANNEL",
-    "HIGHLIGHT", "WAVE SAMPLE (WAVE)", "EFFECT", "STEP", "EFFECT", NULL, NULL
+    "WAVE SAMPLE (WAVE)", "EFFECT", "STEP", "EFFECT", NULL
 };
 static const char *const k_page[PG_COUNT] = {
     NULL, "PAGE OF 16 STEPS", "PAGE OF 8 TILES", NULL, NULL,
-    NULL, NULL, NULL, "PAGE OF 16 STEPS", NULL, NULL, NULL
+    NULL, NULL, "PAGE OF 16 STEPS", NULL, NULL
 };
 static const char *const k_select[PG_COUNT] = {
     "OPEN CHANNEL IN PATTERN", "CLEAR STEP", "ADD TILE", "USE FOR CHANNEL", "MUTE (EDIT: SOLO)",
-    "USE FOR CHANNEL", "NEXT WAVE PRESET (WAVE)", "NEW VIBRATO", "APPLY EFFECT", "NEW ARPEGGIO",
-    "SCALE ON / OFF", "NEW SONG"
+    "NEXT WAVE PRESET (WAVE)", "NEW VIBRATO", "APPLY EFFECT", "NEW ARPEGGIO", "NEW SONG"
 };
 static const char *const k_edit[PG_COUNT] = {
     NULL, "HOLD (+SELECT); STAY (+KEY)", "REMOVE (+SELECT); MOVE (+CURSOR)", NULL, "SOLO (+SELECT)",
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    NULL, NULL, NULL, NULL, NULL
 };
 
 const char *ctl_knob_label(page_t page, int k, int voice) {

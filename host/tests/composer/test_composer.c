@@ -1159,7 +1159,7 @@ static void test_controller(void) {
     turn(&c, ENC_K4, -1);
     CHECK(c.channel == 0);
 
-    /* Instrument screen, envelope page, instrument list. */
+    /* Instrument screen and envelope page. */
     press(&c, BTN_SEQ);
     CHECK(composer_page(&c) == PG_INSTRUMENT);
     turn(&c, ENC_K1, 1);
@@ -1182,17 +1182,7 @@ static void test_controller(void) {
     CHECK(toast_is(&c, "NOT A WAVE INSTRUMENT"));
     press(&c, BTN_HOME);
     CHECK(composer_page(&c) == PG_INSTRUMENT);
-    nav_open(&c.nav, PG_INST_LIST);
-    CHECK(composer_page(&c) == PG_INST_LIST);
-    turn(&c, ENC_K1, 1);
-    CHECK(c.inst == 1);
-    press(&c, BTN_SELECT);
-    CHECK(strcmp(s.channels[0].default_inst, "harmony") == 0 && composer_page(&c) == PG_INSTRUMENT);
-    c.channel = 0;
-    turn(&c, ENC_K3, -1);
-    CHECK(c.inst == 0);
-    press(&c, BTN_SELECT); /* instrument page SELECT assigns too */
-    CHECK(strcmp(s.channels[0].default_inst, "lead") == 0);
+
     /* Audition uses the instrument shown on instrument pages. */
     turn(&c, ENC_K3, 1);
     composer_take_events(&c);
@@ -1273,21 +1263,17 @@ static void test_controller(void) {
     CHECK(strcmp(s.effects[pi].raw_expr, "port:96") == 0);
     CHECK(strcmp(s.effects[bi].raw_expr, "bend:+12,exp,0,1") == 0);
 
-    /* Scale and song-level pages. */
-    nav_open(&c.nav, PG_SCALE);
-    CHECK(composer_page(&c) == PG_SCALE);
-    turn(&c, ENC_K1, 3); /* no scale (-1) + 3 -> D */
-    CHECK(song_contains(&s, "scale D major"));
-    turn(&c, ENC_K2, 2);
-    CHECK(song_contains(&s, "scale D dorian"));
-    turn(&c, ENC_K3, 5);
-    CHECK(s.bpm == 136);
-    press(&c, BTN_SELECT);
-    CHECK(song_lacks(&s, "scale "));
+    /* Song-level (GLO) page: tempo, steps per bar, scale root/mode. */
     press(&c, BTN_GLO);
     CHECK(composer_page(&c) == PG_GLOBAL);
-    turn(&c, ENC_K1, -6);
-    CHECK(s.bpm == 130);
+    turn(&c, ENC_K3, 3); /* root: no scale (-1) + 3 -> D */
+    CHECK(song_contains(&s, "scale D major"));
+    turn(&c, ENC_K4, 2); /* mode: major -> dorian */
+    CHECK(song_contains(&s, "scale D dorian"));
+    turn(&c, ENC_K3, -3); /* root back to OFF clears the scale */
+    CHECK(song_lacks(&s, "scale "));
+    turn(&c, ENC_K1, 5);
+    CHECK(s.bpm == 136);
     turn(&c, ENC_K2, 8);
     CHECK(s.steps_per_bar == 16);
     press(&c, BTN_HOME);

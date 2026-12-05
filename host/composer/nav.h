@@ -18,8 +18,8 @@
  * Composer navigation state machine (feature 005, decision D1).
  *
  *   - Song is home. SEQ cycles Song -> Pattern -> Chain -> Instrument -> Mix -> Song.
- *   - The parameter buttons (PRESETS, ENV, LFO, FX, ARP, SCL, GLO) open a detail
- *     page on top of the current screen.
+ *   - The parameter buttons (ENV, LFO, FX, ARP, GLO) open a detail page on top
+ *     of the current screen.
  *   - HOME backs out one level: detail page -> its screen -> Song. On Song it
  *     does nothing (reported to the caller so the UI can say so).
  *   - Holding HOME for NAV_HELP_HOLD_MS shows the help card for the current
@@ -55,13 +55,11 @@ typedef enum {
     PG_CHAIN,
     PG_INSTRUMENT,
     PG_MIX,
-    PG_INST_LIST, /* PRESETS: instrument list */
     PG_ENV,       /* ENV: envelope page (wave drawing on a wave instrument) */
     PG_LFO,       /* LFO: vibrato effect page */
     PG_FX,        /* FX: named-effect picker */
     PG_ARP,       /* ARP: arpeggio effect page */
-    PG_SCALE,     /* SCL: song scale root/mode page */
-    PG_GLOBAL,    /* GLO: song-level page (tempo, steps per bar) */
+    PG_GLOBAL,    /* GLO: song-level page (tempo, steps per bar, scale root/mode) */
     PG_COUNT
 } page_t;
 
