@@ -75,10 +75,10 @@ instrument screen selects instruments.
 
 - Date: 2026-12-05
 - Operator: kadraman
-- Device serial / notes (flash `0x856014` or `0xB36014`):
-- Toolchain path / version:
-- Felucca pin / BSP SHA:
-- Image / package hash:
+- Device serial / notes (flash `0x856014` or `0xB36014`): `0x856014` (flash JEDEC probe)
+- Toolchain path / version: `/home/kadraman/.jieli/toolchain` (pi32v2 clang + ld + objcopy)
+- Felucca pin / BSP SHA: `a4f007c9211ea5b37298c01ff6d73430fe2cb96a` → BSP `5942e68b89ab9ccd23f2c541d712ca38fe635f11`
+- Image / package hash: `beatbax-fm1-005-composer.fwsc` (identity `FM-1_1001`)
 
 ## Sign-off
 
