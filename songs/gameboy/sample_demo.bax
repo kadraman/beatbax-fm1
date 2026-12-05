@@ -1,26 +1,31 @@
 ## sample_demo.bax
-## Small 4-channel loop that parses AND compiles in the 68 KB device pool.
+## Cut-down Tutorial Groove. Fits the 68 KB device pool and gives each of the
+## four channels a distinct, audible part: lead (pulse1), harmony (pulse2),
+## bass (wave) and drums (noise).
 
-song name "Sample Demo"
-song artist "BeatBax"
+song name "Tutorial Groove Mini"
+song artist "BeatBax Tutorial"
+song description "A compact Tutorial Groove loop for the on-device composer."
 chip gameboy
-bpm 120
+bpm 140
 
-inst lead    type=pulse1 duty=50 env=gb:15,down,3 length=8 vol=12
-inst harmony type=pulse2 duty=25 env=gb:12,down,3 length=8 vol=10
-inst bass    type=wave   volume=50
-inst hat     type=noise  gb:width=15 env=gb:8,down,1 length=4 uge_note=C-8
+inst lead    type=pulse1 duty=50 env=gb:13,down,1 gm=81
+inst harmony type=pulse2 duty=25 env=gb:10,down,2 gm=80
+inst bass    type=wave volume=100 wave=[0,2,4,6,8,10,12,14,15,14,12,10,8,6,4,2] gm=33
+inst kick    type=noise gb:width=7 uge_note=C-6 length=16 pitch_env=[0,-2,-4,-6] vol_env=[15,12,8,4]
+inst snare   type=noise gb:width=7 env=gb:13,down,1 length=16 uge_note=C-7 note=C6 pitch_env=[0,7,0] vol_env=[13,10,6,2]
+inst hat     type=noise gb:width=15 env=gb:5,down,1 uge_note=C-8 note=C6
 
-pat melody   = C4 . D4 . E4 . G4 . E4 . D4 . C4 .
-pat chords   = C3 . E3 . G3 . E3 . C3 . E3 . G3 . E3
-pat bassline = C2 . . . F2 . . . G2 . . . C2 . . .
-pat drums    = C-8 . C-8 . C-8 . C-8 . C-8 . C-8 . C-8 . C-8
+effect spark = arp:4,7
 
-seq main = melody chords bassline drums
+pat lead_a    = E5 . G5 C6 . G5 E5 . D5 . F5 A5 . G5 . .
+pat harmony_a = C4<spark>:4 E4:4 G4<spark>:4 E4:4
+pat bass_a    = C3 . . C3 G2 . . G2 A2 . . A2 F2 . G2 .
+pat drums_a   = kick . hat . snare . hat hat kick . hat . snare hat hat .
 
-channel 1 => inst lead    seq main
-channel 2 => inst harmony seq main
-channel 3 => inst bass    seq main
-channel 4 => inst hat     seq main
+channel 1 => inst lead    pat lead_a
+channel 2 => inst harmony pat harmony_a
+channel 3 => inst bass    pat bass_a
+channel 4 => inst hat     pat drums_a
 
 play

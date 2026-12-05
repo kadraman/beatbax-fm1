@@ -471,7 +471,8 @@ static void app_main(void)
     }
     mark_stage(1);
 
-    /* The engine allocator and the starting song (tutorial_groove, feature 005). */
+    /* The engine allocator and the starting song (a cut-down Tutorial Groove,
+     * feature 005). */
     bax_song_init(&g_song);
     if (!bax_mem_use_pool(g_pool, sizeof(g_pool)))
         fm1_fault((const fm1_crash_t *)0);

@@ -21,16 +21,16 @@ device and were removed. Rows 10-24 remain unrun (on-panel navigation/editing/au
 | 4 | `make build-composer` compiles and links with pinned pi32 clang, no warnings | PASS (build) | `.text` 0x49E08 B, `.ram_text` 0x341C of 0x6000 B |
 | 5 | RAM fit: `.bss` ends below the 96 KB region | PASS (build) | 68 KiB pool; 5,124 B left. Real songs need more than this (below) |
 | 6 | `make build-selftest` and the player image still link | PASS (build) | |
-| 7 | Composer image installs and boots to the Song screen (five boot-stage segments lit, then the grid) | | |
+| 7 | Composer image installs and boots to the Song screen (five boot-stage segments lit, then the grid) | PASS | |
 | 8 | **Identify the 14 button ids** (T034): press every button, read `BUTTON n` on screen, record the label. Fill `ctl_raw_button_map`; fix any spec label that does not exist on the device | PASS | All 14 mapped (see table); PRESETS/ALGORITHM/SCL removed. |
 | 9 | K1-K4 = the four KNOB1-KNOB4 knobs (row right of screen); SELECT/ALGORITHM/PRESETS = cursor/page/fine | PASS | Remapped in `composer_app.c` `enc_map`: K1=KNOB1, K2=KNOB2, K3=KNOB3, K4=KNOB4, CURSOR=SELECT, PAGE=ALGORITHM, FINE=PRESETS. |
 | 10 | Panel colours and text readable at all 24 x 20 cells; no wrong-colour or shifted cells; `GC_DIM` and `GC_GREY` are distinguishable | PASS | Check the title bar, cursor, muted and playing colours |
 | 11 | Redraw cost: turning a knob on the Pattern screen does not stall audio or key scanning | PASS | Expect dirty-run updates only |
 | 12 | SEQ cycles Song > Pattern > Chain > Instrument > Mix > Song; HOME goes back; holding HOME shows the help card and cards cycle every 2 s | PASS | |
 | 13 | Pattern screen: note keys write notes at the cursor and advance; the key audition sounds for each instrument type (pulse, wave, noise) | PASS | |
-| 14 | Instrument screens: duty, envelope, sweep, wave drawing (ENV page on a wave instrument), noise width; each change is heard on the next audition | | |
-| 15 | PLAY compiles and plays the edited song. Record compile time for a small and a large pattern set: ______ s / ______ s | PASS | `sample_demo` (108 events, 337,282 frames) compiles in ~2 s. Large set pending. |
-| 16 | PLAY while playing stops and rewinds; the playhead on the Song screen follows | | |
+| 14 | Instrument screens: duty, envelope, sweep, wave drawing (ENV page on a wave instrument), noise width; each change is heard on the next audition | PASS | |
+| 15 | PLAY compiles and plays the edited song. Record compile time for a small and a large pattern set: ______ s / ______ s | PASS | `sample_demo` (cut-down Tutorial Groove: 31 events, 81,240 frames) compiles in ~2 s. Large set pending. |
+| 16 | PLAY while playing stops and rewinds; the playhead on the Song screen follows | PASS | |
 | 17 | Mix: mute and solo take effect during playback within one audio block; they are **not** saved (the model is unchanged) | | A long held note on a muted channel must stop, not ring on |
 | 18 | MASTER pot changes level; it does not change the song | | Same taper as the player |
 | 19 | OCT-/OCT+ shift the note keys and the audition; EDIT held modifies the key action as documented in the help card | | |

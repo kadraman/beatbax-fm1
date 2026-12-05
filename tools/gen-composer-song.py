@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Generate firmware/app/composer_song.h (feature 005).
 
-The composer boots into a populated song (tutorial_groove) instead of a blank
-one so the editor is immediately usable; a "NEW SONG" action resets to blank.
-The .bax text is embedded and parsed on-device by the shared engine.
+The composer boots into a populated song (a cut-down Tutorial Groove) instead of
+a blank one so the editor is immediately usable; a "NEW SONG" action resets to
+blank. The .bax text is embedded and parsed on-device by the shared engine.
 
 Usage (from the repository root):
     tools/gen-composer-song.py [songs/gameboy/foo.bax]
@@ -16,7 +16,9 @@ import sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 OUT = os.path.join(ROOT, "firmware", "app", "composer_song.h")
 # Default starting song is small enough to parse AND compile in the 68 KB pool
-# (compile high-water 62.7 KB). tutorial_groove (93 KB compile) does not play.
+# (minimum pool 59.5 KB). The full tutorial_groove (93 KB compile) does not play,
+# so sample_demo.bax is a four-channel cut-down of it with a distinct lead,
+# harmony, bass and drum part.
 SONG = sys.argv[1] if len(sys.argv) > 1 else "songs/gameboy/sample_demo.bax"
 
 
