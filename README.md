@@ -69,14 +69,16 @@ Start with [specs/README.md](specs/README.md) and [specs/constitution.md](specs/
 | 002 | `.bax` round-trip on the host | [#2](https://github.com/kadraman/beatbax-fm1/issues/2) | complete |
 | 003 | Game Boy renderer on the host | [#3](https://github.com/kadraman/beatbax-fm1/issues/3) | complete |
 | 004 | Device player | [#4](https://github.com/kadraman/beatbax-fm1/issues/4) | complete |
-| 009 | On-device song engine (parser, compiler, writer in fixed memory) | [#15](https://github.com/kadraman/beatbax-fm1/issues/15) | in-progress (host and build verified; hardware self-test pending) |
-| 005 | Graphical composer screens | [#5](https://github.com/kadraman/beatbax-fm1/issues/5) | in-progress (core, screens and image built and host-tested; hardware button map and checks pending) |
+| 005 | Graphical composer screens | [#5](https://github.com/kadraman/beatbax-fm1/issues/5) | complete |
 | 006 | Store and USB transfer | [#6](https://github.com/kadraman/beatbax-fm1/issues/6) | draft |
 | 007 | Live play and record | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) | draft |
+| 008 | Named-effect parity (vib / arp / port / bend) | — | complete |
+| 009 | On-device song engine (parser, compiler, writer in fixed memory) | [#15](https://github.com/kadraman/beatbax-fm1/issues/15) | complete |
+| 010 | Production on-device song-memory budget | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | draft |
 
 See [ROADMAP.md](ROADMAP.md) and [specs/STATUS.md](specs/STATUS.md).
 
-## Composer screens (feature 005, in progress)
+## Composer screens (feature 005)
 
 The composer is a fully graphical, multi-screen UI on the 240 x 240 panel. There is no text editor for `.bax` on the device. Press SEQ to cycle the main screens, HOME to go back, and hold HOME for a help card that lists every control on the current page.
 
@@ -84,19 +86,18 @@ The composer is a fully graphical, multi-screen UI on the 240 x 240 panel. There
 |---|---|---|
 | Song | start screen; SEQ cycles back to it | tempo, four channel lanes, playhead |
 | Pattern | SEQ, or SELECT on a lane | step cells; note keys write notes |
-| Chain | SEQ | per-channel sequence tiles |
+| Sequence | SEQ | per-channel sequence tiles |
 | Instrument | SEQ | duty, envelope, sweep, noise width |
 | Mix | SEQ | transient mute and solo (never saved), instrument volume |
-| Presets | PRESETS | instrument list |
 | Envelope | ENV | envelope graph; draw the waveform on a wave instrument |
-| Vibrato / Arpeggio | LFO / ARP | named effect parameters |
+| Vibrato | LFO | vibrato effect parameters |
+| Arpeggio | ARP | arpeggio effect parameters |
 | Effects | FX | named-effect picker |
-| Scale | SCL | song scale root and mode |
-| Settings | GLO | tempo and steps per bar |
+| Settings | GLO | tempo, steps per bar, scale root and mode |
 
 Every control has a job on every screen, or an on-screen *unused here* message; the full table is [docs/ui/controls-matrix.md](docs/ui/controls-matrix.md) and text snapshots of every screen are in [docs/ui/screens.md](docs/ui/screens.md). SAVE and REC are labelled stubs until features 006 and 007.
 
-**Not usable on the device yet:** only OCT-, OCT+ and PLAY are identified among the 14 buttons, so the other buttons are unmapped until they are identified on hardware ([docs/hardware/checklist-005.md](docs/hardware/checklist-005.md), row 8). The composer image has been built and host-tested but never run on a device.
+The composer is verified on a real FM-1 ([docs/hardware/checklist-005.md](docs/hardware/checklist-005.md)): all 14 button ids are identified, every control is mapped per screen, and the image builds, boots, edits and plays within the audio budget. PRESETS, ALGORITHM and SCL do not exist as buttons on the device, so the instrument-list and scale pages were dropped; the instrument screen selects instruments and GLO exposes the song root and mode. Compile latency for a large pattern set is still unmeasured.
 
 ## Disclaimer
 
