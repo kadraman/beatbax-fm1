@@ -64,7 +64,7 @@ else
     # Feature 009: the song engine (parse/write/compile/peak) runs from flash (XIP);
     # only the renderer stays in SRAM. -DBAX_FREESTANDING routes the engine's libc
     # needs through bax_libc (the pi32 toolchain has no C library).
-    ENG_CFLAGS="$CFLAGS -DBAX_FREESTANDING -DGB_FAR_CALLS"
+    ENG_CFLAGS="$CFLAGS $DEBUG_DEF -DBAX_FREESTANDING -DGB_FAR_CALLS"
     COMPOSER_INC="-I$ROOT/host/composer -I$HERE/ui"
     POOL_DEF=""
     if [ -n "${BAX_POOL_BYTES:-}" ]; then

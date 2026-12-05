@@ -60,3 +60,6 @@ host/tests/engine/test_peak
 host/tests/engine/engine_dump
 tools/engine-mem
 .shim-tmp/
+
+# Feature 005 composer test binary
+host/tests/composer/test_composer

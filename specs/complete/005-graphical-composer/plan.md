@@ -30,13 +30,21 @@ Build a screen stack on the device player base: navigation (SEQ/HOME/help), five
 ## Project structure
 
 ```
-firmware/app/ui/screens/{song,pattern,chain,instrument,mix}.c
-firmware/app/ui/nav.c
-firmware/app/ui/help.c
-firmware/app/ui/controls_map.c
+host/composer/                      # portable core (no LCD/Felucca); host-tested
+  nav.{h,c}                         # screen stack, SEQ/HOME/hold-HOME
+  controls.{h,c}                    # control ids, id->label table, per-screen dispatch
+  edit.{h,c}                        # model edit ops (tempo, notes, chain, instrument, mix state)
+  steps.{h,c}                       # step/page index math
+firmware/app/ui/
+  gfx.{h,c}                         # text, rect, dirty-rect list, widgets (replaces 2x2-rect glyphs in player.c)
+  screens/{song,pattern,chain,instrument,mix}.c
+  help.c
+host/tests/composer/                # unit + canonical round-trip tests
 docs/ui/controls-matrix.md
 docs/hardware/checklist-005.md
 ```
+
+The portable core lives under `host/composer/` (Apache, no Felucca link). Firmware screens are thin renderers over it.
 
 ## Implementation
 
@@ -62,7 +70,7 @@ docs/hardware/checklist-005.md
 
 ### Unit tests
 
-- Pure functions for step index math, chain tile ops if extracted.
+- Host tests (`make test-composer`): nav state machine, control dispatch (every known control has a job or unused response on every screen), step math, and each edit op followed by canonical write → parse → write idempotence.
 
 ### Integration / CLI comparison
 
@@ -78,5 +86,6 @@ docs/hardware/checklist-005.md
 
 ## Open implementation questions
 
-- Widget toolkit vs immediate-mode draw helpers.
-- Whether Mix mute/solo maps to BeatBax channel volume only (yes unless model has mute — then use volume 0 + UI flag that does not invent syntax; prefer volume-only if mute is not in `.bax`).
+- Widget toolkit vs immediate-mode draw helpers — decide in T004 (default: immediate-mode helpers plus a dirty-rect list).
+- Mix: resolved by spec D5 (transient mute/solo; levels edit the existing instrument volume only: `vol=` on pulse/noise, wave volume 0/25/50/100 on a wave instrument; sequence `:vol(n)` is unsupported by the oracle and not written).
+- Composer memory on top of 009's measured pool and stack (spec open question).

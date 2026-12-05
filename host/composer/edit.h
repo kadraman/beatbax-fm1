@@ -1,0 +1,214 @@
+/*
+ * Copyright 2026 BeatBax FM-1 Contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * Model edit operations for the graphical composer (feature 005).
+ *
+ * Every operation mutates the shared song model (feature 002 / 009) and leaves
+ * it writable by the canonical writer: write -> parse -> write is idempotent
+ * after any sequence of edits. Operations never invent `.bax` syntax and never
+ * simplify a song to make an edit fit. When a construct cannot be edited
+ * safely the operation changes nothing and returns a *named* refusal; the UI
+ * shows edit_status_text() on screen.
+ *
+ * All operations take indices (not pointers) because adding an entity can
+ * reallocate the model's arrays.
+ *
+ * Portable C: no LCD, Felucca or stdio dependency. Allocation goes through
+ * bax_malloc / bax_realloc / bax_free.
+ */
+
+#ifndef BAX_COMPOSER_EDIT_H
+#define BAX_COMPOSER_EDIT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "song_model.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    EDIT_OK = 0,
+    EDIT_NOMEM,          /* the allocator could not satisfy the edit; the model is unchanged */
+    EDIT_RANGE,          /* an index or value is outside what the edit supports */
+    EDIT_NOT_FOUND,      /* a named entity does not exist */
+    EDIT_WRONG_VOICE,    /* the parameter does not exist on this voice type */
+    EDIT_PAT_SYNTAX,     /* pattern RHS uses repeats/groups/modifiers the grid cannot show */
+    EDIT_PAT_TOKEN,      /* pattern holds a token the grid cannot represent */
+    EDIT_INSIDE_NOTE,    /* the step is inside a longer note; edit its first step */
+    EDIT_OVERLAP,        /* a longer note would overwrite the next note or hit */
+    EDIT_NOT_NOTE,       /* the step is not a note */
+    EDIT_SEQ_REPEAT,     /* sequence item uses a repeat the tile editor cannot change */
+    EDIT_CHANNEL_ROLE,   /* channel uses a role/form binding */
+    EDIT_CHANNEL_PAT,    /* channel is bound with `pat`, not `seq` */
+    EDIT_CHANNEL_MULTI,  /* channel plays more than one sequence */
+    EDIT_CHANNEL_MODS,   /* the channel's sequence reference carries modifiers */
+    EDIT_NO_SEQUENCE,    /* the channel has no sequence */
+    EDIT_SCALE_UNKNOWN,  /* the song's scale root/mode is not one this page can edit */
+    EDIT_EFFECT_PARAMS,  /* the effect has parameters this page cannot edit */
+    EDIT_STATUS_COUNT
+} edit_status_t;
+
+/* Short, screen-sized reason text for a status ("" for EDIT_OK). */
+const char *edit_status_text(edit_status_t status);
+
+/* ---- Limits (UI ranges, not language limits) ---- */
+#define EDIT_BPM_MIN 30
+#define EDIT_BPM_MAX 300
+#define EDIT_SPB_MIN 1
+#define EDIT_SPB_MAX 64
+#define EDIT_PAT_MAX_STEPS 256
+#define EDIT_NOTE_MAX_DURATION 64
+#define EDIT_OCT_OFFSET_MIN (-3)
+#define EDIT_OCT_OFFSET_MAX 3
+#define EDIT_VOL_MAX 15
+#define EDIT_LENGTH_MAX 63
+#define EDIT_PAT_DEFAULT_STEPS 16
+#define EDIT_NA (-1000000) /* edit_inst_get(): parameter not applicable */
+
+/* ---- Song ---- */
+
+/*
+ * Build a valid empty Game Boy song in `song` (which must be freshly
+ * bax_song_init'ed or bax_song_free'd): four instruments (pulse1, pulse2,
+ * wave, noise), four rest patterns, four sequences and the four channel
+ * bindings. It writes canonical .bax that `beatbax verify` accepts.
+ */
+edit_status_t edit_new_song(bax_song_t *song);
+
+edit_status_t edit_set_bpm(bax_song_t *song, int bpm);
+edit_status_t edit_adjust_bpm(bax_song_t *song, int delta);
+edit_status_t edit_set_steps_per_bar(bax_song_t *song, int steps_per_bar);
+edit_status_t edit_adjust_steps_per_bar(bax_song_t *song, int delta);
+
+/*
+ * Scale page. Roots and modes are fixed lists the `beatbax verify` oracle
+ * accepts. root_idx -1 means "no scale directive".
+ */
+#define EDIT_SCALE_ROOTS 12
+#define EDIT_SCALE_MODES 9
+extern const char *const edit_scale_root_names[EDIT_SCALE_ROOTS];
+extern const char *const edit_scale_mode_names[EDIT_SCALE_MODES];
+
+/* Reads the song's scale. Returns EDIT_OK (root_idx -1 when unset) or EDIT_SCALE_UNKNOWN. */
+edit_status_t edit_scale_get(const bax_song_t *song, int *root_idx, int *mode_idx);
+edit_status_t edit_scale_set(bax_song_t *song, int root_idx, int mode_idx);
+edit_status_t edit_scale_adjust_root(bax_song_t *song, int delta);
+edit_status_t edit_scale_adjust_mode(bax_song_t *song, int delta);
+
+/* ---- Instruments ---- */
+
+typedef enum {
+    IP_DUTY = 0,    /* pulse: 12.5 / 25 / 50 / 75 % (list step) */
+    IP_VOL,         /* pulse, noise: vol= 0..15 (-1 unset); wave: same as IP_WAVE_VOL */
+    IP_LENGTH,      /* any voice: length= 0..63 (-1 unset) */
+    IP_ENV_LEVEL,   /* pulse, noise: 0..15 */
+    IP_ENV_DIR,     /* pulse, noise: 0 down, 1 up, 2 flat */
+    IP_ENV_PERIOD,  /* pulse, noise: 0..7 */
+    IP_WAVE_VOL,    /* wave: 0 / 25 / 50 / 100 (list step) */
+    IP_NOISE_WIDTH, /* noise: 7 / 15 */
+    IP_WAVE_SAMPLE, /* wave: sample `arg` 0..31 */
+    IP_COUNT
+} edit_inst_param_t;
+
+/* Current value, or EDIT_NA when the parameter does not apply to this voice. */
+int edit_inst_get(const bax_song_t *song, size_t inst, edit_inst_param_t param, int arg);
+edit_status_t edit_inst_adjust(bax_song_t *song, size_t inst, edit_inst_param_t param, int arg, int delta);
+
+/* Wave drawing presets: 0 triangle, 1 saw, 2 square, 3 sine (16 samples, 0..15). */
+#define EDIT_WAVE_PRESETS 4
+extern const char *const edit_wave_preset_names[EDIT_WAVE_PRESETS];
+edit_status_t edit_inst_wave_preset(bax_song_t *song, size_t inst, int preset);
+
+/* ---- Effects (named effects only; inline `<vib:...>` expressions are never edited) ---- */
+
+/* Number of named (non-inline) effects of `type`, and the nth one's index (-1 if none). */
+size_t edit_effect_count(const bax_song_t *song, bax_effect_type_t type);
+int edit_effect_nth(const bax_song_t *song, bax_effect_type_t type, size_t n);
+
+/* Create a named effect with default parameters (vib:3,6,sine or arp:4,7). */
+edit_status_t edit_effect_new(bax_song_t *song, bax_effect_type_t type, size_t *idx_out);
+
+#define EDIT_VIB_WAVES 4
+extern const char *const edit_vib_wave_names[EDIT_VIB_WAVES];
+/* which: 0 depth (0..15), 1 rate (1..15), 2 waveform index. EDIT_NA if not a vibrato. */
+int edit_vib_get(const bax_song_t *song, size_t eff, int which);
+edit_status_t edit_vib_adjust(bax_song_t *song, size_t eff, int which, int delta);
+
+/* which: 0, 1, 2 = semitone offsets (0..24; the third is optional, 0 = off). */
+int edit_arp_get(const bax_song_t *song, size_t eff, int which);
+edit_status_t edit_arp_adjust(bax_song_t *song, size_t eff, int which, int delta);
+
+/* ---- Patterns ---- */
+
+/* OK when the pattern can be edited step by step; otherwise the named refusal. */
+edit_status_t edit_pattern_editable(const bax_song_t *song, size_t pat);
+
+edit_status_t edit_pattern_new(bax_song_t *song, size_t *idx_out);
+edit_status_t edit_pattern_resize(bax_song_t *song, size_t pat, size_t steps);
+
+edit_status_t edit_pattern_set_note(bax_song_t *song, size_t pat, size_t step, int midi);
+edit_status_t edit_pattern_set_rest(bax_song_t *song, size_t pat, size_t step);
+edit_status_t edit_pattern_set_hold(bax_song_t *song, size_t pat, size_t step);
+/* Named instrument hit (`name` must be an instrument in the song). */
+edit_status_t edit_pattern_set_hit(bax_song_t *song, size_t pat, size_t step, const char *name);
+edit_status_t edit_pattern_set_duration(bax_song_t *song, size_t pat, size_t step, int duration);
+/* `name` NULL or "" clears; otherwise a declared effect. The step must be a note. */
+edit_status_t edit_pattern_set_effect(bax_song_t *song, size_t pat, size_t step, const char *name);
+/* Move the note at `step` by `semitones` (clamped to the grid range). */
+edit_status_t edit_pattern_nudge(bax_song_t *song, size_t pat, size_t step, int semitones);
+
+/* ---- Sequences / chain ---- */
+
+edit_status_t edit_seq_new(bax_song_t *song, size_t *idx_out);
+edit_status_t edit_seq_insert(bax_song_t *song, size_t seq, size_t pos, size_t pat);
+edit_status_t edit_seq_remove(bax_song_t *song, size_t seq, size_t pos);
+edit_status_t edit_seq_move(bax_song_t *song, size_t seq, size_t from, size_t to);
+edit_status_t edit_seq_set_pattern(bax_song_t *song, size_t seq, size_t pos, size_t pat);
+/* `:oct(N)` transform on a tile (0 removes it). */
+edit_status_t edit_seq_set_oct(bax_song_t *song, size_t seq, size_t pos, int oct);
+
+/* The sequence a channel plays, when it plays exactly one plain sequence. */
+edit_status_t edit_channel_chain(const bax_song_t *song, int ch, size_t *seq_idx);
+edit_status_t edit_channel_bind_seq(bax_song_t *song, int ch, size_t seq_idx);
+edit_status_t edit_channel_set_inst(bax_song_t *song, int ch, size_t inst_idx);
+/* Index of the channel's default instrument, or -1. */
+int edit_channel_inst_index(const bax_song_t *song, int ch);
+/* Index of the first pattern of the channel's sequence (or the channel's `pat`), or -1. */
+int edit_channel_first_pattern(const bax_song_t *song, int ch);
+
+/* ---- Mix (transient monitoring state; never written to the song) ---- */
+
+typedef struct {
+    uint8_t mute; /* bit n set: channel n muted */
+    uint8_t solo; /* bit n set: channel n soloed (at most one; solo is exclusive) */
+} mix_state_t;
+
+void mix_reset(mix_state_t *mix);
+void mix_toggle_mute(mix_state_t *mix, int ch);
+void mix_toggle_solo(mix_state_t *mix, int ch);
+/* Channels that sound: the soloed channel if any (solo overrides mute), else
+ * every channel minus muted ones. Bit n = channel n. */
+uint8_t mix_audible_mask(const mix_state_t *mix);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* BAX_COMPOSER_EDIT_H */
