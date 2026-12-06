@@ -39,8 +39,9 @@ Copy from [`_templates/`](_templates/).
 ## Numbering and branches
 
 1. Assign the next integer `NNN` from [STATUS.md](STATUS.md).
-2. Folder and branch: `feat/NNN-slug` (fixes: `fix/NNN-slug` when a spec exists).
-3. Put the GitHub issue URL in `spec.md` frontmatter (`issue:`) **before** implementation PRs.
+2. Author the spec (`spec.md`, `plan.md`, `tasks.md`) directly on `main`. A `specs/features/NNN-slug/` folder is **not** a branch — spec-only changes land on `main`.
+3. Create `feat/NNN-slug` only when implementation starts (fixes: `fix/NNN-slug` when a spec exists).
+4. Put the GitHub issue URL in `spec.md` frontmatter (`issue:`) **before** implementation PRs.
 
 ## Traceability
 
