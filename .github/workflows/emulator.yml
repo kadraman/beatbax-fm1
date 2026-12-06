@@ -1,0 +1,62 @@
+# Pre-hardware emulator gate: build the device player, boot it in fm1-emu, and
+# correlate its audio against the host renderer. Complements (does not replace)
+# the hardware checklist (Constitution VII). See docs/emulator.md.
+name: Emulator smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'firmware/**'
+      - 'host/render/**'
+      - 'host/song/**'
+      - 'host/composer/**'
+      - 'tools/emulator/**'
+      - 'docs/emulator.md'
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # --- fm1-emu (batch runner) ---
+      # Master, not the 0.5.1 release: 0.5.1 leaves the 0x10804 timer counter at zero, so our
+      # pinned BSP's delay_ms_fed never completes (see docs/emulator.md).
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build fm1-emu (pinned master)
+        run: |
+          git clone https://github.com/joakimeriksson/fm1-emu /tmp/fm1-emu
+          cd /tmp/fm1-emu
+          git checkout badaa012777a7d395c7af4a254abedffe622556c
+          cargo build --release -p fm1-emu
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
+
+      # --- JieLi pi32 toolchain (firmware/README.md; pinned in firmware/FELUCCA_PIN) ---
+      - name: Fetch JieLi toolchain
+        run: |
+          curl -fsSL \
+            https://raw.githubusercontent.com/hugelton/Felucca/a4f007c9211ea5b37298c01ff6d73430fe2cb96a/tools/get_toolchain.sh \
+            -o /tmp/get_toolchain.sh
+          sh /tmp/get_toolchain.sh
+          echo "JIELI_TOOLCHAIN=$HOME/.jieli/toolchain" >> "$GITHUB_ENV"
+
+      # --- JieLi AC79 SDK (packaging only; firmware/README.md uses the Gitee mirror) ---
+      - name: Fetch AC79 SDK
+        run: |
+          SDK_URL=https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git \
+            sh firmware/third_party/felucca-bsp/tools/get_sdk.sh
+          echo "AC79_SDK=$HOME/.jieli/ac79-sdk" >> "$GITHUB_ENV"
+
+      # --- Build + package the device player, then boot it and correlate audio ---
+      - name: Build and package device player
+        run: make package-player
+
+      - name: Boot in emulator and correlate
+        run: make emu-correlate

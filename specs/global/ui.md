@@ -11,11 +11,16 @@ The FM-1 panel is too small for comfortable `.bax` source editing. The product U
   |--------|------|
   | Song | Tempo, chip, four lanes, playhead |
   | Pattern | One channel; step cells for notes/effects |
-  | Chain | Sequence tiles |
+  | Sequence | Sequence tiles |
   | Instrument | Duty, envelope graph, wave drawing, noise params |
   | Mix | Channel levels / mute-solo as specified in 005 |
+  | Envelope | Envelope graph; wave drawing (ENV) |
+  | Vibrato | Vibrato effect parameters (LFO) |
+  | Arpeggio | Arpeggio effect parameters (ARP) |
+  | Effects | Named-effect picker (FX) |
+  | Settings | Tempo, steps/bar, scale root and mode (GLO) |
 
-- **SEQ** cycles the composer screens (or returns to the last song view, as feature 005 specifies).
+- **SEQ** cycles the composer screens: Song → Pattern → Sequence → Instrument → Mix → Song.
 - **HOME** backs out one level. **Hold HOME** shows that screen’s help / control card.
 - **K1–K4** always bind to **four labeled on-screen parameters** on the current page.
 - **Note keys** audition the selected instrument; on Pattern they enter notes (feature 005 / 007 detail).
@@ -24,7 +29,7 @@ The FM-1 panel is too small for comfortable `.bax` source editing. The product U
 - **PLAY** starts/stops transport. **REC** arms record (behavior fully specified in 007; button may be labeled earlier).
 - **SAVE** is labeled on the panel; persistence behavior is specified in 006.
 - **MASTER** controls output level (ADC pot).
-- **PRESETS, SELECT, ALGORITHM, ENV, LFO, FX, ARP, SCL, GLO** jump to the instrument or effect control those names map to for **Game Boy parameters only** (feature 005). If a button has no Game Boy meaning on the current screen, show an on-screen unused response — do not leave the control silent.
+- **SELECT** picks/confirms the highlighted item. **ENV, LFO, FX, ARP, GLO** jump to the Game Boy parameter pages those names map to (Envelope, Vibrato, Effects, Arpeggio, Settings). If a button has no meaning on the current screen, show an on-screen unused response — do not leave the control silent. (PRESETS, ALGORITHM and SCL do not exist as buttons on the device; see feature 005.)
 - Draw **dirty regions** only when practical. Avoid full-screen redraw every frame.
 - Provide a first-run or help path so every control’s job on the current screen is discoverable without a computer.
 

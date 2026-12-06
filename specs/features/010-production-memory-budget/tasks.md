@@ -6,7 +6,7 @@
 
 - [ ] T001 Confirm features 001–004, 008, and 009 are `complete` and `docs/engine.md` numbers are current
 - [ ] T002 Extend `tools/engine-mem.c` to report per-record-type counts and bytes for each fixture
-- [ ] T003 Record the device-side `sizeof` table for every model/engine record (`make check-engine`)
+- [ ] T003 Record the device-side `sizeof` table for every model/engine record (`sh firmware/app/check_engine.sh`)
 - [ ] T004 Decision gate: choose the lever(s) — slim model, validate more SRAM, or both — from the
       measurements; record the choice and target pool size in this file and `docs/engine.md`
 

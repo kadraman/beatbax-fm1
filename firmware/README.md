@@ -21,11 +21,7 @@ No CDC serial in this phase. No song model.
 `app/player.c` streams the embedded `grassland_dash.bax` fixture through the shared
 fixed-point Game Boy renderer ([`host/render/gameboy/`](../host/render/gameboy/)) in the
 audio callback. `app/gb_song_embed.h` is the **compiled song blob** (instruments, effects,
-events, baked peak scale) produced at build time — regenerate it with:
-
-```bash
-make embed   # runs tools/embed-bax on songs/gameboy/grassland_dash.bax at 44118 Hz
-```
+events, baked peak scale) produced at build time and committed to the tree.
 
 The device has no `.bax` parser, no heap allocator, and no float in the render path; it
 consumes the blob directly. PLAY toggles transport (stops at end); MASTER sets level.
@@ -47,9 +43,8 @@ into an error. Engine code runs from flash (XIP); it reaches the SRAM renderer t
 `GB_FAR(...)` far calls and avoids 64-bit `/` and `%` (use `bax_udivmod64`).
 
 ```bash
-make check-engine     # compile every engine source with pi32 clang; fails on warnings or
-                      # compiler-runtime helper references; prints code size and sizeof()s
-make build-selftest   # -> app/build/beatbax-fm1-009-selftest.bin
+sh check_engine.sh     # compile every engine source with pi32 clang; prints size and sizeof()s
+sh build.sh selftest   # -> app/build/beatbax-fm1-009-selftest.bin
 ```
 
 `app/engine_selftest.c` is a separate image (no audio) that parses an embedded song,
@@ -65,7 +60,7 @@ into `app/engine_selftest_data.h`. See [`../docs/engine.md`](../docs/engine.md) 
 `app/composer_app.c` is the hardware shell around the portable composer core in [`../host/composer/`](../host/composer/): it feeds buttons, encoders, note keys and the MASTER pot in as events, draws the screens through [`app/ui/gfx.c`](app/ui/gfx.c) (a dirty-run flush of a 24 x 20 character grid; no frame buffer), and compiles and streams the song with the feature 009 engine.
 
 ```bash
-make build-composer   # -> app/build/beatbax-fm1-005-composer.bin
+make build            # -> app/build/beatbax-fm1-005-composer.bin
 BAX_POOL_BYTES=65536 sh app/build.sh composer   # change the engine pool (default 68 KiB)
 ```
 
@@ -164,7 +159,7 @@ After install, the device enumerates as USB MIDI:
 | Product | `BeatBax FM-1` |
 | Package / OTA id | `FM-1_1001` |
 
-Verify from the host with `make check-usb` (runs `tools/check-usb-midi.py`): it lists
+Verify from the host with `tools/check-usb-midi.py`: it lists
 the MIDI ports via `mido` when available, else falls back to Windows Plug-and-Play,
 and exits non-zero if `BeatBax FM-1` is absent.
 
@@ -176,6 +171,10 @@ and exits non-zero if `BeatBax FM-1` is absent.
 - Measure callback cost on hardware before calling the phase complete (checklist row 11).
 - For an on-device callback-budget readout, build with `GB_DEBUG_CAPTURE=1` and read the
   `MAX … US` line on the player screen (see below).
+
+## Emulator testing
+
+Boot the packaged `.fwsc` in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) before flashing — see [`../docs/emulator.md`](../docs/emulator.md). The pre-flash gate does not replace the hardware checklist.
 
 ## License
 

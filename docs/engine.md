@@ -68,7 +68,7 @@ Behavior notes that follow from removing floating point:
 `tools/engine-mem` (run `make engine-mem`) runs parse -> write -> compile on every fixture under a
 pool and binary-searches the smallest pool that succeeds. **These are x86-64 numbers.** The
 engine's large structures are almost the same size on the 32-bit device (pi32v2 `sizeof`, from
-`make check-engine`, vs host):
+`sh check_engine.sh`, vs host):
 
 | Type | Device | Host |
 |------|-------:|-----:|
@@ -113,7 +113,7 @@ items are fixed-size records (hundreds of bytes each, mostly name/raw-text buffe
   self-test paints the stack and measured the real depth on hardware: **21,764 B (89.5% of
   budget)** — higher than the host estimate, leaving ~2.5 KB headroom for later features.
 
-## Build facts (pi32, from `make check-engine` / `make build-selftest`)
+## Build facts (pi32, from `sh check_engine.sh` / `sh build.sh selftest`)
 
 - All nine engine core sources compile warning-free with pinned pi32 clang at `-Os`, total
   about 25.8 KB of code, with no references to compiler runtime helpers.
@@ -127,7 +127,7 @@ The pi32 `call` instruction cannot span the XIP <-> SRAM gap. The renderer stays
 function-pointer call, like the BSP's `FL_FAR`; active when built with `-DGB_FAR_CALLS`). Calls
 the engine makes into the renderer: `gb_noise_note_poly`, `gb_note_begin_desc`, `gb_note_step`,
 `gb_stream_init`, and the shared mixer used by the peak pass. The link fails with
-"relocation truncated" if a direct call slips in, so `make build-selftest` is the check.
+"relocation truncated" if a direct call slips in, so `sh build.sh selftest` is the check.
 
 The audio callback is unchanged in behavior, but the shared mixer is now one SRAM function called
 from `gb_stream_render_block` instead of being inlined. Re-measured on hardware: **1402 us of
@@ -139,7 +139,7 @@ from `gb_stream_render_block` instead of being inlined. Re-measured on hardware:
 make test-engine      allocator, libc, OOM, peak, source scan, golden (libc, pool, shim),
                       self-test data up to date
 make engine-mem       memory table for all fixtures
-make check-engine     pi32 compile check (WSL; JIELI_TOOLCHAIN)
-make build-selftest   self-test image (WSL)
+sh firmware/app/check_engine.sh    pi32 compile check (WSL; JIELI_TOOLCHAIN)
+sh firmware/app/build.sh selftest  self-test image (WSL)
 python tools/gen-selftest-data.py   regenerate firmware/app/engine_selftest_data.h
 ```
