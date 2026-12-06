@@ -6,7 +6,7 @@ Next available feature number: **011**
 
 | ID | Slug | Status | Area | Issue | Summary |
 |----|------|--------|------|-------|---------|
-| 010 | [production-memory-budget](features/010-production-memory-budget/) | draft | song-model | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | Choose/implement the production on-device song-memory budget (slim model and/or validate SRAM) |
+| 010 | [production-memory-budget](features/010-production-memory-budget/) | in-progress | song-model | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | Choose/implement the production on-device song-memory budget (slim model and/or validate SRAM) |
 | 006 | [store-usb-transfer](features/006-store-usb-transfer/) | draft | firmware | [#6](https://github.com/kadraman/beatbax-fm1/issues/6) | Flash store + host USB transfer of `.bax` |
 | 007 | [live-play-record](features/007-live-play-record/) | draft | firmware | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) | Keys, USB MIDI, REC into patterns |
 

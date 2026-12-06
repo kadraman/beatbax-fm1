@@ -85,3 +85,28 @@ docs/engine.md, docs/hardware/checklist-010.md
 
 - Lever decision (slim / more RAM / both) — decided at the Phase 0 measurement gate.
 - Final pool size and record layout.
+
+## Phase 0 decision (T004)
+
+Measured on the host with `tools/engine-mem` (feature 010):
+
+| Fixture | model | blob | compile HWM | min pool (before/after slimming) |
+|---------|------:|-----:|------------:|----------------------------------|
+| `grassland_dash` | 71,208 | 13,856 | 153,896 → 101,448 | 164,406 → 102,969 |
+| `advanced_modifiers_demo` (largest) | 181,368 | 7,432 | 236,920 → 198,520 | 240,881 → 203,891 |
+
+**Decision: both levers.**
+
+1. **Extend `RAM` (primary, necessary).** Even a fully slimmed model cannot put the
+   largest fixture (204 KB) into the 96 KB linker region (which the images already half-fill).
+   `firmware/app/app.ld` extends `RAM` from 96 KB to **432 KB** (up to the user-stack guard
+   `0x01C74000`), validating the span `0x01C20000..0x01C74000`. A hardware stress test
+   (`ram_stress_ok` in `engine_selftest.c`) proves the span reads back; checklist-010 signs it off.
+2. **Slim the expansion transient (model optimization).** `gb_ev_t` in `gb_expand.c` stored two
+   64-byte name buffers (128 of its 148 bytes) per raw event. Replaced with resolved
+   `inst_index`/`fx_index` ints (28 bytes/event), cutting the compile high-water ~37% with golden
+   fingerprints byte-identical. Deeper model-record interning (the remaining fixed-size name/raw
+   buffers) is identified but deferred: it crosses the parser/writer/composer stable core.
+
+**Production pool = 224 KiB** (`BAX_POOL_BYTES`). It fits the largest fixture (204 KB host) with
+headroom; the exact device high-water is recorded from the self-test in `docs/engine.md`.

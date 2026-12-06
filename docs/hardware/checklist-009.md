@@ -3,7 +3,7 @@
 Record results before marking `specs/complete/009-device-song-engine/` **complete**.
 All rows run and passing (host, build, and on a real FM-1).
 
-Image: `make build-selftest` (WSL) -> `firmware/app/build/beatbax-fm1-009-selftest.bin`, then
+Image: `make build-selftest` (WSL) -> `firmware/app/build/beatbax-fm1-selftest.bin`, then
 package with the same Felucca OTA step as the player (see [`firmware/README.md`](../../firmware/README.md)).
 The image paints `BEAT 009`, shows `RUNNING`, then rows `PARSE`, `WRITE`, `COMPILE`, `REFUSE`,
 `REPEAT` (green = ok), `POOL`/`STACK` numbers, the canonical and blob fingerprints, and a
@@ -13,7 +13,7 @@ song, so it takes seconds; the watchdog is fed from the timer interrupt while it
 | # | Check | Pass / Fail | Notes |
 |---|--------|-------------|-------|
 | 1 | `make test-engine` passes (allocator, libc, OOM, peak, source scan, golden in libc / pool / shim modes, self-test data up to date) | PASS (host) | 38 fixtures byte-identical to the pre-009 engine |
-| 2 | `make check-engine` compiles every engine source with pinned pi32 clang, no warnings, no compiler-runtime helpers | PASS (build) | ~25.8 KB code at `-Os`; pi32 `sizeof` table in [`../engine.md`](../engine.md) |
+| 2 | `sh check_engine.sh` compiles every engine source with pinned pi32 clang, no warnings, no compiler-runtime helpers | PASS (build) | ~25.8 KB code at `-Os`; pi32 `sizeof` table in [`../engine.md`](../engine.md) |
 | 3 | `make build-selftest` links (no "relocation truncated"; `.ram_text` <= 24 KB, `.bss` <= 96 KB) | PASS (build) | `.text` 286 KB, `.ram_text` 12.9 KB, `.bss` 69 KB |
 | 4 | Player image (`build.sh`) still links with the refactored renderer | PASS (build) | `.ram_text` 13.0 KB |
 | 5 | Self-test image installs and boots to `BEAT 009` (5 boot-stage segments lit) | PASS | |

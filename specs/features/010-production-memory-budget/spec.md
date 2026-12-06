@@ -2,10 +2,10 @@
 title: "Production song-memory budget"
 id: 10
 slug: "production-memory-budget"
-status: draft
+status: in-progress
 authors: ["kadraman"]
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-06
 issue: "https://github.com/kadraman/beatbax-fm1/issues/16"
 area: song-model
 ---
@@ -137,9 +137,12 @@ corrupt or silently simplify a song.
 
 ## Open questions
 
-- Which lever (slim model, validate RAM, or both) is chosen — decided in the plan from measurements.
-- Final pool size and whether `gb_ev_t` (and other records) are slimmed and by how much.
-- Whether slimming grows stack depth enough to matter (009 measured 21,764 B of 24,320 B).
+- Which lever (slim model, validate RAM, or both) — **decided: both** (see [plan.md](plan.md) "Phase 0
+  decision"): extend `RAM` to 432 KB and slim the `gb_ev_t` transient.
+- Final pool size — **224 KiB** (`BAX_POOL_BYTES`), sized from the host-measured largest fixture
+  (204 KB) with headroom; device high-water recorded in `docs/engine.md`.
+- Whether slimming grows stack depth enough to matter — re-measured in `docs/engine.md`;
+  `gb_ev_t` stores indices, not names, so no added stack frames.
 
 ## References
 

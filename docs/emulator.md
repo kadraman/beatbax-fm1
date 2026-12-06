@@ -52,10 +52,10 @@ Windows/WSL-only. (`--remote`, the live JSON-RPC control, is on `master`.)
 A packaged firmware image (the emulator loads `.fwsc`, not the raw `.bin`):
 
 ```bash
-make build               # -> firmware/app/build/beatbax-fm1-005-composer.bin
+make build               # -> firmware/app/build/beatbax-fm1-composer.bin
 python3 firmware/app/pack_with_felucca_ota.py \
-  firmware/app/build/beatbax-fm1-005-composer.bin \
-  firmware/app/build/beatbax-fm1-005-composer.fwsc --product FM-1_1001
+  firmware/app/build/beatbax-fm1-composer.bin \
+  firmware/app/build/beatbax-fm1-composer.fwsc --product FM-1_1001
 ```
 
 ## Workflows

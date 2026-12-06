@@ -41,15 +41,16 @@ Read from `firmware/app/app.ld` and `firmware/third_party/felucca-bsp/boards/fm1
 | Region | Address | Size | Use today |
 |--------|---------|------|-----------|
 | `RAMTEXT` | `0x01C00000` | 24 KB (`0x6000`) | `.ram_text` hot audio code |
-| `RAM` | `0x01C08000` | **96 KB** | `.data` + `.bss` (linker-allocated limit, not the hardware limit) |
+| `RAM` | `0x01C08000` | **432 KB** | `.data` + `.bss` (feature 010 extended it from 96 KB) |
 | user stack / guards | `0x01C74000`..`0x01C7C000` | 32 KB | stacks and guard words |
 | `NOINIT` | `0x01C7C000` | `0x3D50` | crash record, boot guard |
 | boot info / mailbox / vectors | `0x01C7FD50`..`0x01C7FFFF` | — | write-protected by `fm1_guard_lock_top()` |
 
 The earlier "96 KB SRAM" figure is the **linker allocation** for `.data`/`.bss`. The
-hardware has about 512 KB. The span `0x01C20000`..`0x01C74000` (about 336 KB) is not
-used by `app.ld` today, but is **not validated** as free for the app: extending `RAM`
-beyond 96 KB requires a spec decision and a hardware test (feature 010).
+hardware has about 512 KB. The span `0x01C20000`..`0x01C74000` (about 336 KB) was not
+used by `app.ld` before feature 010. Feature 010 extends `RAM` to 432 KB (through
+`0x01C74000`) and validates the span with a self-test write/read stress test; the
+hardware sign-off lives in `docs/hardware/checklist-010.md`.
 
 **Controls reported by Felucca's `fm1_input.h`:** 14 buttons (ids 0..13), 27 note keys
 (ids 14..40), **7 encoders** (`FM1_NENC = 7`), and MASTER on the ADC. All 14 button ids

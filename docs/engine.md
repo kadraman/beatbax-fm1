@@ -88,30 +88,41 @@ Over the 28 fixtures in `songs/` (largest values):
 | Quantity | Largest | Fixture |
 |----------|--------:|---------|
 | Parse high-water | 181,368 B | `advanced_modifiers_demo` |
-| Compile high-water | 236,920 B | `advanced_modifiers_demo` |
-| Minimum pool (incl. 8 B headers) | 240,881 B | `advanced_modifiers_demo` |
+| Compile high-water | 198,520 B | `advanced_modifiers_demo` |
+| Minimum pool (incl. 8 B headers) | 203,891 B | `advanced_modifiers_demo` |
 | Main-thread stack depth | 17,876 B | `gb_dcm_demo` |
 
-Representative minimum pools: `gb_uge_note_demo` 23 KB, `gb_sweep_demo` 36 KB, `tutorial_groove`
-93 KB, `grassland_dash` 164 KB. The pool is dominated by the parsed model, not the source text:
-a 1.2 KB `.bax` needs about 24 KB of model because instruments, pattern tokens and sequence
-items are fixed-size records (hundreds of bytes each, mostly name/raw-text buffers).
+Feature 010 slimmed the expansion transient: `gb_ev_t` (the raw per-event record built while
+expanding a song) held two 64-byte name buffers — 128 of its 148 bytes. Replacing them with the
+resolved `inst_index`/`fx_index` ints (28 B/event) cut the compile high-water from 236,920 B to
+198,520 B and the minimum pool from 240,881 B to 203,891 B, with all 38 golden fingerprints
+byte-identical.
+
+Representative minimum pools (post-slim): `gb_uge_note_demo` 23 KB, `gb_sweep_demo` 36 KB,
+`tutorial_groove` 64 KB, `grassland_dash` 103 KB, `advanced_modifiers_demo` 204 KB. The pool is
+still dominated by the parsed model, not the source text: a 1.2 KB `.bax` needs about 24 KB of
+model because instruments, pattern tokens and sequence items are fixed-size records (hundreds of
+bytes each, mostly name/raw-text buffers). Interning those model name/raw buffers is identified
+as a further optimization but deferred (it crosses the parser/writer/composer stable core).
 
 ### What this means for the device
 
-- **The self-test pool is 64 KiB** (`BAX_POOL_BYTES` in `engine_selftest.c`, in `.bss`). It fits
-  13 of the 28 fixtures and the PASS song (`gb_sweep_demo`, 36 KB), and cannot fit
-  `grassland_dash`, which the self-test uses to prove the clean OOM refusal. Device high-water
-  for `gb_sweep_demo` measured on hardware: **34,992 B**.
-- **A production pool is not chosen.** The linker's RAM region is 96 KB (about 70 KB of it used by
-  the self-test image, about 16 KB by the player). Songs like `grassland_dash` (164 KB) or the
-  largest fixture (241 KB) do not fit it. Options are a slimmer model (smaller records, interned
-  strings), validating more of the AC791N RAM (0x01C20000-0x01C74000 is unvalidated), or both. This
-  needs a decision and hardware validation; it is not settled by feature 009.
+- **Feature 010 chose the production budget.** The linker `RAM` region is extended from 96 KB to
+  **432 KB** (`firmware/app/app.ld`, up to the user-stack guard at `0x01C74000`), and the
+  production pool is **224 KiB** (`BAX_POOL_BYTES` in `engine_selftest.c` and `composer_app.c`).
+  That fits `grassland_dash` (103 KB) and the largest fixture (204 KB) with headroom. The extended
+  span `0x01C20000..0x01C74000` is hardware-validated by
+  [`checklist-010`](hardware/checklist-010.md) (the self-test `RAM` row walks it and reads it back).
+  Device-side high-water measured in the emulator (32-bit records, `--ram 524288`):
+  `grassland_dash` **99,240 B**, largest fixture **196,808 B** of 229,368 B — so the 224 KiB pool
+  leaves ~32 KB headroom at the top.
+- **The engine refuses cleanly.** A song larger than the pool is refused with
+  `BAX_ERR_OUT_OF_MEMORY` / `"song exceeds device memory"`; the self-test proves this by re-running
+  the PASS song in a 64 KiB undersized pool.
 - **User stack is 24,320 B** (`_ustack_lo`..`_ustack_top`). The host deepest run is 17.9 KB, of
   which the 9 KB `gb_stream_t` in the peak pass is the largest frame, so headroom is thin. The
-  self-test paints the stack and measured the real depth on hardware: **21,764 B (89.5% of
-  budget)** — higher than the host estimate, leaving ~2.5 KB headroom for later features.
+  self-test paints the stack and measures the real depth on hardware (009 measured 21,764 B,
+  89.5% of budget).
 
 ## Build facts (pi32, from `sh check_engine.sh` / `sh build.sh selftest`)
 
