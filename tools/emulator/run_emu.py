@@ -18,18 +18,27 @@ import sys
 import wave
 
 
-def _exe(name):
-    return name + (".exe" if os.name == "nt" else "")
+def _candidates(name):
+    # Prefer the platform-native name, but also try the other (e.g. Windows
+    # .exe binaries mounted under WSL).
+    if os.name == "nt":
+        return [name + ".exe", name]
+    return [name, name + ".exe"]
 
 
 def resolve(name):
     """Return the full path to a binary, or None."""
     emu_dir = os.environ.get("FM1_EMU_DIR")
     if emu_dir:
-        cand = os.path.join(emu_dir, _exe(name))
-        if os.path.isfile(cand):
-            return cand
-    return shutil.which(_exe(name)) or shutil.which(name)
+        for cand in _candidates(name):
+            path = os.path.join(emu_dir, cand)
+            if os.path.isfile(path):
+                return path
+    for cand in _candidates(name):
+        found = shutil.which(cand)
+        if found:
+            return found
+    return None
 
 
 def require(name):
@@ -47,12 +56,21 @@ def _run(cmd, **kw):
     return subprocess.run(cmd, **kw)
 
 
+def _remove_if_exists(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def cmd_run(args):
     live = require("fm1-live")
     _run([live, "--fwsc", args.fwsc] + args.extra)
 
 
 def cmd_test(args):
+    if args.expect_sound and not args.wav:
+        sys.exit("error: --expect-sound requires --wav (audio must be captured to assert on it)")
     emu = require("fm1-emu")
     cmd = [emu, "--fwsc", args.fwsc]
     if args.steps:
@@ -105,7 +123,10 @@ def cmd_correlate(args):
     else:
         cmd += ["--ms", str(args.ms or 3000)]
     cmd += ["--wav", wav]
-    _run(cmd)
+    _remove_if_exists(wav)  # a stale WAV from a prior run must not pass
+    res = _run(cmd)
+    if res.returncode != 0:
+        sys.exit("error: emulator failed (exit {})".format(res.returncode))
     _assert_non_silent(wav)
 
     if not args.song:
@@ -119,7 +140,12 @@ def cmd_correlate(args):
     if not os.path.isfile(render):
         sys.exit("error: {!r} not found — run `make render-bax` first".format(render))
     host = wav + ".host.wav"
-    _run([render, args.song, host, str(args.rate)])
+    _remove_if_exists(host)
+    res = _run([render, args.song, host, str(args.rate)])
+    if res.returncode != 0:
+        sys.exit("error: host render failed (exit {})".format(res.returncode))
+    if not os.path.isfile(host):
+        sys.exit("error: host render did not produce {!r}".format(host))
 
     # Correlation (pure-python Pearson over the non-silent region).
     compare = os.path.join(os.path.dirname(__file__), "..", "compare_render.py")

@@ -129,7 +129,9 @@ The normal build (`sh build.sh`) omits this readout.
 
 ## Package and install
 
-Prefer packaging with Felucca 1.7.0’s known-good `ota.bin` (our wrapped loader has
+`make package` (or `make package-player`) builds the update loader from the felucca-bsp
+source and packages with it — the reproducible path the emulator CI uses. For flashing real
+hardware, prefer Felucca 1.7.0’s known-good `ota.bin` (validated; our wrapped loader has
 not been validated on hardware yet):
 
 ```bash

@@ -53,7 +53,7 @@ export AC79_SDK        ?= $(HOME)/.jieli/ac79-sdk
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all clean build build-player package package-player test test-host test-unit \
+.PHONY: help all clean build build-player build-loader package package-player test test-host test-unit \
 	test-coverage test-render test-compare test-engine test-composer engine-mem render-bax \
 	controls-matrix emu-run emu-test emu-correlate
 
@@ -209,13 +209,19 @@ build:
 build-player:
 	cd $(APP_DIR) && sh ./build.sh player
 
-package: build
-	cd $(APP_DIR) && python3 ./pack_with_felucca_ota.py \
-		build/$(NAME).bin build/$(NAME).fwsc --product $(PRODUCT)
+# The update loader (ota.bin), built from the felucca-bsp source. Packaging uses this
+# instead of the gitignored known-good/felucca-ota.bin (extracted from a Felucca release),
+# so the build is reproducible from committed sources alone.
+build-loader:
+	cd $(APP_DIR) && sh ./build_loader.sh
 
-package-player: build-player
+package: build build-loader
 	cd $(APP_DIR) && python3 ./pack_with_felucca_ota.py \
-		build/$(NAME_PLAYER).bin build/$(NAME_PLAYER).fwsc --product $(PRODUCT)
+		build/$(NAME).bin build/$(NAME).fwsc --product $(PRODUCT) --ota build/ota.bin
+
+package-player: build-player build-loader
+	cd $(APP_DIR) && python3 ./pack_with_felucca_ota.py \
+		build/$(NAME_PLAYER).bin build/$(NAME_PLAYER).fwsc --product $(PRODUCT) --ota build/ota.bin
 
 # --- Emulator (fm1-emu) pre-hardware testing ---
 # FM1_EMU_DIR points at the directory with fm1-emu / fm1-live (see docs/emulator.md).
