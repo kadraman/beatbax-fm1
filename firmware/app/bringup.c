@@ -380,12 +380,13 @@ static void app_main(void)
         fm1_enter_uboot();
 
     /* Flash probe + interrupted-update cleanup. Guards are still off and the
-     * boot-fail guard is still armed: if the newer UC25HQ80 part misbehaves
-     * here, two boots -> UBOOT. */
+     * boot-fail guard is still armed: if the flash probe misbehaves here, two
+     * boots -> UBOOT. */
     {
         uint32_t f = irq_save();
         uint32_t id = FL_FAR(fl_jedec_ram)();
-        /* 0x856014 original FM-1 flash; 0xB36014 newer UC25HQ80 units */
+        /* 0x856014 is the hardware flash JEDEC ID; 0xB36014 is fm1-emu's ID (so
+         * the same image also boots under the simulator). */
         flash_ok = (id == 0x856014u || id == 0xB36014u);
         irq_restore(f);
         if (flash_ok)

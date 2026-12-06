@@ -52,6 +52,11 @@ used by `app.ld` before feature 010. Feature 010 extends `RAM` to 432 KB (throug
 `0x01C74000`) and validates the span with a self-test write/read stress test; the
 hardware sign-off lives in `docs/hardware/checklist-010.md`.
 
+**Flash (1 MiB in-package SPI NOR):** the JEDEC ID is **`0x856014`** on every real FM-1
+(confirmed on hardware; the pinned Felucca BSP's `hwtest.c` checks exactly this). The second
+ID the app accepts, `0xB36014`, is the **fm1-emu simulator's** flash ID, not a hardware
+variant — the firmware accepts it only so the same image also boots under the emulator.
+
 **Controls reported by Felucca's `fm1_input.h`:** 14 buttons (ids 0..13), 27 note keys
 (ids 14..40), **7 encoders** (`FM1_NENC = 7`), and MASTER on the ADC. All 14 button ids
 are identified (feature 005): 0=OCT-, 1=OCT+, 2=FX, 3=SELECT, 4=ENV, 5=LFO, 6=EDIT,

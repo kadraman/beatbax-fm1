@@ -34,7 +34,7 @@ hardware; the watchdog is fed from the timer interrupt while it runs.
 
 - Date: 2026-12-06
 - Operator: kadraman
-- Device serial / notes (flash `0x856014` or `0xB36014`):
+- Device serial / notes (flash `0x856014`; `0xB36014` is the emulator's ID, not hardware):
 - Toolchain path / version:
 - Felucca pin / BSP SHA:
 - Image / package hash:
