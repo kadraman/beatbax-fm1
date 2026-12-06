@@ -35,12 +35,13 @@
 
 ## Phase 3: User Story 3 — Hardware-validated (P1)
 
-- [ ] T030 [US3] Self-test image runs on the FM-1; record high-water and stack for the largest fixture
-- [ ] T031 [US3] Audio callback `MAX` re-measured (unchanged) and rescue path intact
-- [ ] T032 [US3] Fill `docs/hardware/checklist-010.md`; sign off
+- [x] T030 [US3] Self-test image runs on the FM-1; record high-water and stack for the largest fixture
+      (`POOL=196808 OF 229368`, `STACK=21796 OF 24320`, all seven rows green)
+- [x] T031 [US3] Audio callback `MAX` re-measured (`1403 µs`, vs 004 1409 / 009 1402) and rescue path intact
+- [x] T032 [US3] Fill `docs/hardware/checklist-010.md`; sign off
 
 ## Polish
 
-- [ ] T900 Update `docs/engine.md`, `firmware/README.md`, and `specs/global/hardware.md` + `memory.md`
+- [x] T900 Update `docs/engine.md`, `firmware/README.md`, and `specs/global/hardware.md` + `memory.md`
       (RAM region changed to 432 KB)
-- [ ] T901 Move this folder to `specs/complete/010-production-memory-budget/` and update `specs/STATUS.md`
+- [x] T901 Move this folder to `specs/complete/010-production-memory-budget/` and update `specs/STATUS.md`

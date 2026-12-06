@@ -37,20 +37,21 @@ document covers allocation policy. The audio callback budget is a separate contr
 | User stack / guards | 32 KB | [hardware.md](hardware.md) |
 | Engine self-test pool (009) | 64 KiB | `specs/complete/009-device-song-engine/` |
 | **Production engine pool (010)** | **224 KiB** | `firmware/app/{engine_selftest,composer_app}.c` |
-| Engine stack depth (009) | 21,764 B of 24,320 B | `specs/features/010-production-memory-budget/` |
+| Engine stack depth (010) | 21,796 B of 24,320 B | `specs/complete/010-production-memory-budget/` |
 | Host minimum model pools | 23–204 KB by fixture | `docs/engine.md` |
 
 ## Production budget
 
 Feature 010 set the production on-device pool to **224 KiB** and extended the linker `RAM` region to
-**432 KB** (see [`specs/features/010-production-memory-budget/`](../features/010-production-memory-budget/)).
+**432 KB** (see [`specs/complete/010-production-memory-budget/`](../complete/010-production-memory-budget/)).
 The largest tracked fixture needs ~204 KB (host, after the `gb_ev_t` slimming), so 224 KiB fits it with
-headroom. The added SRAM span `0x01C20000..0x01C74000` is validated by `docs/hardware/checklist-010.md`
-before 010 ships; record the measured device high-water mark here when it does.
+headroom. The added SRAM span `0x01C20000..0x01C74000` is hardware-validated
+([`docs/hardware/checklist-010.md`](../../docs/hardware/checklist-010.md)); the measured device
+high-water for the largest fixture is **196,808 B** of 229,368 B.
 
 ## References
 
 - [hardware.md](hardware.md) — full SRAM/flash address map and control facts.
 - [audio.md](audio.md) — callback budget and SRAM hot-path rules.
 - [song-model.md](song-model.md) — shared model the pool backs.
-- `specs/features/010-production-memory-budget/` — the production budget decision.
+- `specs/complete/010-production-memory-budget/` — the production budget decision.

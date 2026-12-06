@@ -2,7 +2,7 @@
 title: "Production song-memory budget"
 id: 10
 slug: "production-memory-budget"
-status: in-progress
+status: complete
 authors: ["kadraman"]
 created: 2026-12-02
 updated: 2026-12-06

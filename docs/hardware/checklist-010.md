@@ -1,6 +1,6 @@
 # Hardware checklist — feature 010 production song-memory budget
 
-Record results before marking `specs/features/010-production-memory-budget/` **complete**.
+Record results before marking `specs/complete/010-production-memory-budget/` **complete**.
 Host, build and emulator rows are pre-verified below; the hardware rows (marked **HW**) must be run
 on a real FM-1.
 
@@ -27,8 +27,8 @@ hardware; the watchdog is fed from the timer interrupt while it runs.
 | 9 | **HW** `REFUSE` row is green: `grassland_dash` is refused with `BAX_ERR_OUT_OF_MEMORY` in the 64 KiB undersized pool, pool left empty | PASS | `grassland_dash` refused in the 64 KiB pool; pool left empty |
 | 10 | **HW** `RAM` row is green: the extended SRAM span `0x01C20000..0x01C74000` reads back (no fault) | PASS | span read back, no fault — extended SRAM hardware-validated |
 | 11 | **HW** Pool high-water (`POOL`) recorded for the largest fixture, and user-stack depth (`STACK`) recorded | PASS | `POOL=196808 OF 229368`, `STACK=21796 OF 24320` |
-| 12 | **HW** Audio callback `MAX` re-measured on the player/composer image (`GB_DEBUG_CAPTURE=1`); no regression vs 004 (1409 µs) | | |
-| 13 | **HW** Hold PLAY at power-on still enters ROM download mode (rescue path intact) | pass | |
+| 12 | **HW** Audio callback `MAX` re-measured on the player/composer image (`GB_DEBUG_CAPTURE=1`); no regression vs 004 (1409 µs) | PASS | `MAX=1403 µs` (004=1409, 009=1402) — no regression |
+| 13 | **HW** Hold PLAY at power-on still enters ROM download mode (rescue path intact) | PASS | confirmed |
 
 ## Session log
 
@@ -38,7 +38,7 @@ hardware; the watchdog is fed from the timer interrupt while it runs.
 - Toolchain path / version:
 - Felucca pin / BSP SHA:
 - Image / package hash:
-- Raw results: `POOL=196808 OF 229368`, `STACK=21796 OF 24320`, all seven rows green, PLAY repeat identical. Player `MAX` = … µs (row 12, pending).
+- Raw results: `POOL=196808 OF 229368`, `STACK=21796 OF 24320`, all seven rows green, PLAY repeat identical. Player `MAX` = **1403 µs**.
 
 ## Emulator results (pre-hardware)
 
@@ -50,5 +50,5 @@ hardware; the watchdog is fed from the timer interrupt while it runs.
 
 ## Sign-off
 
-- [ ] All required rows passed.
+- [x] All required rows passed.
 - [ ] Results linked from the feature issue or PR (issue #16).
