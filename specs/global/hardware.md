@@ -49,13 +49,14 @@ Read from `firmware/app/app.ld` and `firmware/third_party/felucca-bsp/boards/fm1
 The earlier "96 KB SRAM" figure is the **linker allocation** for `.data`/`.bss`. The
 hardware has about 512 KB. The span `0x01C20000`..`0x01C74000` (about 336 KB) is not
 used by `app.ld` today, but is **not validated** as free for the app: extending `RAM`
-beyond 96 KB requires a spec decision and a hardware test (feature 009).
+beyond 96 KB requires a spec decision and a hardware test (feature 010).
 
 **Controls reported by Felucca's `fm1_input.h`:** 14 buttons (ids 0..13), 27 note keys
-(ids 14..40), **7 encoders** (`FM1_NENC = 7`), and MASTER on the ADC. Only these button
-ids are identified in this repo: OCT- = 0, OCT+ = 1, PLAY = 12. The spec's four
-parameter knobs (K1-K4) are four of the seven encoders; the mapping of K1-K4 to encoder
-ids, and a job for the other three encoders, are not yet specified (see feature 005).
+(ids 14..40), **7 encoders** (`FM1_NENC = 7`), and MASTER on the ADC. All 14 button ids
+are identified (feature 005): 0=OCT-, 1=OCT+, 2=FX, 3=SELECT, 4=ENV, 5=LFO, 6=EDIT,
+7=GLO, 8=HOME, 9=SAVE, 10=ARP, 11=SEQ, 12=PLAY, 13=REC. The seven encoders remap in
+firmware to K1–K4 (KNOB1–KNOB4), CURSOR (SELECT), PAGE (ALGORITHM) and FINE (PRESETS);
+see feature 005 and `docs/ui/controls-matrix.md`.
 
 ## Open / deferred
 

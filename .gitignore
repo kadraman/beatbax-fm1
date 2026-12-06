@@ -18,7 +18,6 @@ host/tests/render/test_render_note
 host/tests/render/test_song_render
 host/tests/render/test_stream
 tools/render-bax
-tools/embed-bax
 .cmp-tmp/
 out.wav
 

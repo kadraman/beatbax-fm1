@@ -1,21 +1,20 @@
 # BeatBax FM-1 — build and test helpers.
 #
-# Host targets (song model, fixtures, oracle tests):
-#   make test        run full host test suite + beatbax verify oracle
-#   make test-unit   compile and run C song-model unit & idempotence tests
-#
-# Firmware targets (JieLi pi32 toolchain under WSL/Linux):
-#   From PowerShell: wsl -d Ubuntu make package
+# Host targets (standard host GCC & Python): `make test` runs the full suite.
+# Firmware targets (JieLi pi32 toolchain under WSL/Linux): `make package`.
+# Emulator targets (fm1-emu master; see docs/emulator.md).
 #
 # Env (defaults match Felucca / local bring-up):
 #   JIELI_TOOLCHAIN  toolchain root (pi32v2 clang + ld + objcopy)
 #   AC79_SDK         AC79 SDK (needed by fm1pkg for uboot.boot)
 #   PYTHON           host python command (default: python3)
 #   CC               host C compiler (default: gcc)
+#   FM1_EMU_DIR      fm1-emu directory (fm1-emu / fm1-live binaries)
 
 PYTHON   ?= python3
 CC       ?= gcc
 CFLAGS   ?= -std=c99 -Wall -Wextra -Ihost/song
+EMU_DRIVER := $(PYTHON) tools/emulator/run_emu.py
 
 # Shared engine sources (feature 009). SONG_CORE is the allocation-aware, stdio-free
 # song model/parser/writer; SONG_HOST adds the host-only file helpers (song_io).
@@ -41,48 +40,55 @@ GOLDEN_POOL := 4194304
 
 APP_DIR  := firmware/app
 BUILD    := $(APP_DIR)/build
-NAME     := beatbax-fm1-004
 PRODUCT  := FM-1_1001
-BIN      := $(BUILD)/$(NAME).bin
-FWSC     := $(BUILD)/$(NAME).fwsc
+# Default image: the current app. NAME_PLAYER (the device player) embeds grassland_dash
+# and is used for the emulator audio correlation.
+NAME        := beatbax-fm1-005-composer
+NAME_PLAYER := beatbax-fm1-004
+FWSC        := $(BUILD)/$(NAME).fwsc
+FWSC_PLAYER := $(BUILD)/$(NAME_PLAYER).fwsc
 
 export JIELI_TOOLCHAIN ?= $(HOME)/.jieli/toolchain
 export AC79_SDK        ?= $(HOME)/.jieli/ac79-sdk
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all clean build package test test-host test-unit test-coverage test-render test-compare test-engine test-composer engine-mem check-engine build-selftest render-bax embed-bax embed check-usb
+.PHONY: help all clean build build-player build-loader package package-player test test-host test-unit \
+	test-coverage test-render test-compare test-engine test-composer engine-mem render-bax \
+	controls-matrix emu-run emu-test emu-correlate
 
 help:
 	@echo "BeatBax FM-1 (firmware & host tooling)"
 	@echo ""
-	@echo "Host targets (standard host GCC & Python):"
-	@echo "  make test        run full host test suite + beatbax verify oracle"
-	@echo "  make test-unit   compile and run C song-model unit & idempotence tests"
-	@echo "  make test-render compile and run C Game Boy renderer unit tests"
-	@echo "  make test-engine feature 009: allocator/libc/OOM/peak tests + golden fingerprints (libc, pool, shim)"
-	@echo "  make test-composer feature 005: composer core (nav, controls, step math, edit ops, round-trips) + oracle"
-	@echo "  make controls-matrix regenerate docs/ui/controls-matrix.md and docs/ui/screens.md (feature 005)"
-	@echo "  make engine-mem  measure parse/compile memory per fixture (host upper bound)"
-	@echo "  make test-compare render fixtures and compare to BeatBax CLI"
-	@echo "  make check-usb   verify a connected FM-1 enumerates as USB MIDI (checklist-004 row 16)"
+	@echo "Test (host GCC & Python):"
+	@echo "  make test            full host test suite + beatbax verify oracle"
+	@echo "  make test-engine     song engine: allocator/libc/OOM/peak + golden fingerprints"
+	@echo "  make test-composer   composer core: nav/controls/step math/edit ops + oracle"
+	@echo "  make test-render     Game Boy renderer unit tests"
+	@echo "  make test-compare    render fixtures and compare to BeatBax CLI"
+	@echo "  make engine-mem      measure parse/compile memory per fixture (feature 010)"
+	@echo "  make controls-matrix regenerate docs/ui/controls-matrix.md + screens.md"
 	@echo ""
-	@echo "Firmware targets (WSL/Linux with JieLi toolchain):"
-	@echo "  make check-engine compile-check the shared song engine with pi32 clang (feature 009)"
-	@echo "  make build-selftest build the feature 009 engine self-test image"
-	@echo "  make build-composer build the feature 005 graphical composer image"
-	@echo "  make build       compile $(NAME).bin"
-	@echo "  make package     build + pack $(NAME).fwsc (Felucca ota, $(PRODUCT))"
-	@echo "  make clean       remove build and test outputs (keeps known-good/)"
-	@echo "  make all         alias for package"
+	@echo "Build (JieLi pi32 toolchain, WSL/Linux):"
+	@echo "  make build           build the composer image ($(NAME).bin)"
+	@echo "  make package         build + pack the composer ($(FWSC))"
+	@echo "  make build-player    build the device player ($(NAME_PLAYER).bin)"
+	@echo "  make package-player  build + pack the device player ($(FWSC_PLAYER))"
+	@echo "  make all             alias for package"
+	@echo ""
+	@echo "Emulator (fm1-emu master; set FM1_EMU_DIR):"
+	@echo "  make emu-run         open the firmware in a window (fm1-live)"
+	@echo "  make emu-test        headless boot + capture WAV/LCD"
+	@echo "  make emu-correlate   correlate device-player audio vs the host renderer"
+	@echo ""
+	@echo "  make clean           remove build and test outputs (keeps known-good/)"
 	@echo ""
 	@echo "JIELI_TOOLCHAIN=$(JIELI_TOOLCHAIN)"
 	@echo "AC79_SDK=$(AC79_SDK)"
-	@echo "Outputs: $(BIN)  $(FWSC)"
 
 all: package
 
-# --- Host song-model targets ---
+# --- Host song-model tests ---
 
 test-unit:
 	$(CC) $(CFLAGS) $(SONG_HOST) \
@@ -118,7 +124,7 @@ test-render:
 		host/tests/render/test_stream.c -o host/tests/render/test_stream
 	./host/tests/render/test_stream
 
-# --- Feature 009: shared device song engine ---
+# --- Song engine ---
 # Allocator, libc shim, OOM refusal, streaming peak, source scan, and the golden
 # fingerprints in three modes (host libc, deterministic pool, freestanding shim).
 test-engine: engine-tests-build
@@ -160,20 +166,7 @@ engine-mem:
 		tools/engine-mem.c -o tools/engine-mem
 	./tools/engine-mem $(filter-out %.canon.bax %.canon2.bax,$(wildcard songs/*/*.bax songs/*/*/*.bax))
 
-# Feature 009: compile the engine with the pinned pi32 clang (WSL/Linux).
-check-engine:
-	cd $(APP_DIR) && sh ./check_engine.sh
-
-# Feature 009: build the on-device engine self-test image (WSL/Linux, JieLi toolchain).
-# Regenerate its embedded data first with: python3 tools/gen-selftest-data.py
-build-selftest:
-	cd $(APP_DIR) && sh ./build.sh selftest
-
-.PHONY: build-composer controls-matrix
-build-composer:
-	cd $(APP_DIR) && sh ./build.sh composer
-
-# --- Feature 005: graphical composer core ---
+# --- Composer core ---
 # Portable C (no LCD / Felucca): the whole composer controller is driven by input events
 # and tested on the host, including edits applied to every fixture and BeatBax oracle
 # verification of the songs the edit operations produce. The freestanding compile loop
@@ -204,43 +197,57 @@ render-bax:
 		$(SONG_HOST) $(GB_NOTE) \
 		tools/render-bax.c -o tools/render-bax
 
-# Feature 003 Phase 2: render + compare fixtures against the BeatBax CLI oracle.
+# Render + compare fixtures against the BeatBax CLI oracle.
 test-compare: render-bax
 	$(PYTHON) tools/run-compare.py
-
-# Feature 004: compile a .bax into the firmware song blob header.
-embed-bax:
-	$(CC) $(CFLAGS) -Ihost/render/gameboy \
-		$(SONG_HOST) $(GB_BLOB) \
-		tools/embed-bax.c -o tools/embed-bax
-
-embed: embed-bax
-	./tools/embed-bax songs/gameboy/grassland_dash.bax 44118 firmware/app/gb_song_embed.h
-
-# Feature 004: verify a connected FM-1 enumerates as USB MIDI (checklist-004 row 16).
-check-usb:
-	$(PYTHON) tools/check-usb-midi.py
 
 # --- Firmware targets (WSL/Linux) ---
 
 build:
-	cd $(APP_DIR) && sh ./build.sh
+	cd $(APP_DIR) && sh ./build.sh composer
 
-package: build
+build-player:
+	cd $(APP_DIR) && sh ./build.sh player
+
+# The update loader (ota.bin), built from the felucca-bsp source. Packaging uses this
+# instead of the gitignored known-good/felucca-ota.bin (extracted from a Felucca release),
+# so the build is reproducible from committed sources alone.
+build-loader:
+	cd $(APP_DIR) && sh ./build_loader.sh
+
+package: build build-loader
 	cd $(APP_DIR) && python3 ./pack_with_felucca_ota.py \
-		build/$(NAME).bin build/$(NAME).fwsc --product $(PRODUCT)
+		build/$(NAME).bin build/$(NAME).fwsc --product $(PRODUCT) --ota build/ota.bin
+
+package-player: build-player build-loader
+	cd $(APP_DIR) && python3 ./pack_with_felucca_ota.py \
+		build/$(NAME_PLAYER).bin build/$(NAME_PLAYER).fwsc --product $(PRODUCT) --ota build/ota.bin
+
+# --- Emulator (fm1-emu) pre-hardware testing ---
+# FM1_EMU_DIR points at the directory with fm1-emu / fm1-live (see docs/emulator.md).
+emu-run:
+	$(EMU_DRIVER) run --fwsc $(FWSC)
+
+emu-test:
+	$(EMU_DRIVER) test --fwsc $(FWSC) --wav $(BUILD)/emu.wav
+
+emu-correlate: render-bax
+	$(EMU_DRIVER) correlate --fwsc $(FWSC_PLAYER) --song songs/gameboy/grassland_dash.bax
 
 # --- Cleanup ---
 
 clean:
-	@mkdir -p $(BUILD)
-	@# Drop objects and packages in build/; never touch known-good/.
-	@if [ -d "$(BUILD)" ]; then find $(BUILD) -maxdepth 1 -type f ! -path '$(BUILD)/known-good/*' -delete; fi
+	# Build outputs (top-level only; the committed known-good/ images live under firmware/app/ and are untouched).
+	rm -f $(BUILD)/*.o $(BUILD)/*.bin $(BUILD)/*.elf $(BUILD)/*.fwsc $(BUILD)/*.map $(BUILD)/*.dis
 	rm -f host/tests/test_roundtrip host/tests/test_roundtrip.exe
 	rm -f host/tests/render/test_render_silence host/tests/render/test_render_silence.exe
 	rm -f host/tests/render/test_voice host/tests/render/test_voice.exe
+	rm -f host/tests/render/test_render_note host/tests/render/test_render_note.exe
+	rm -f host/tests/render/test_song_render host/tests/render/test_song_render.exe
+	rm -f host/tests/render/test_stream host/tests/render/test_stream.exe
 	rm -f $(foreach t,test_rt test_libc test_oom test_peak engine_dump,$(ENGINE_TESTS)/$(t) $(ENGINE_TESTS)/$(t).exe)
 	rm -f tools/engine-mem tools/engine-mem.exe
+	rm -f tools/render-bax tools/render-bax.exe
 	rm -f $(COMPOSER_TESTS)/test_composer $(COMPOSER_TESTS)/test_composer.exe
 	rm -rf $(SHIM_DIR)
 	rm -f songs/gameboy/*.canon*.bax

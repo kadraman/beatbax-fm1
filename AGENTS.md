@@ -17,10 +17,19 @@ Index: [specs/STATUS.md](specs/STATUS.md). Process: [specs/README.md](specs/READ
 ## Workflow
 
 1. Read the constitution and relevant global contracts.
-2. Open or update `specs/features/NNN-slug/` (`spec.md` → `plan.md` → `tasks.md`).
+2. Open or update `specs/features/NNN-slug/` (`spec.md` → `plan.md` → `tasks.md`); put the GitHub issue URL in `spec.md` frontmatter (`issue:`) and link the spec folder back from the issue.
 3. Implement incrementally from `tasks.md`.
 4. Add tests for the phase (host round-trip, renderer comparison, or hardware checklist as specified).
-5. Update specs and docs if behavior changes.
+5. Update specs and docs if behavior changes — including the relevant `specs/global/` contract when hardware/UI facts change.
+
+## Issues, branches, and pull requests
+
+- Open the right issue type (feature, spec, or bug) using the GitHub templates before implementing; see [specs/README.md](specs/README.md).
+- Branch: `feat/NNN-slug` for features, `fix/NNN-slug` for spec-tied fixes; PRs target `main`.
+- Use the pull request template: link the issue and `spec.md` / `plan.md` / `tasks.md`, include a Constitution Check, and state which tests ran.
+- Match the naming and style of surrounding code; prefer boring, explicit code (Constitution II). Keep PRs small and tested.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor process.
 
 ## Compatibility with BeatBax
 
@@ -37,6 +46,8 @@ Index: [specs/STATUS.md](specs/STATUS.md). Process: [specs/README.md](specs/READ
 - First audio path is **fixed-point**. Enabling the FPU is a separate measured spec.
 - UI is fully graphical multi-screen. Do not add a text editor for `.bax` source on the panel.
 - Every physical control has a specified job on each screen, or an on-screen “unused here” response.
+- Label hardware facts by confidence (confirmed on a real FM-1, community-reported, or hypothesis); do not state a hypothesis as measured.
+- Distinguish an application payload from a full flash image and a vendor update package; never write the app over the whole flash — preserve boot/recovery and device-specific regions.
 
 ## Licensing boundaries
 
@@ -51,3 +62,4 @@ Index: [specs/STATUS.md](specs/STATUS.md). Process: [specs/README.md](specs/READ
 - Invent chip behavior beyond what BeatBax’s Game Boy surface (and later chip specs) define.
 - Start a later phase’s implementation before the previous phase’s spec is at least `planned`.
 - Publish stock firmware images, device flash dumps, or secrets.
+- Flash, erase, reset, or otherwise operate a connected FM-1 until the user explicitly authorizes that phase.

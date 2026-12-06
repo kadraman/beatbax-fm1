@@ -24,7 +24,7 @@ BeatBax is a live-coding language and desktop toolchain. The FM-1 has a 240×240
 - **Device:** M-VAVE FM-1 (JieLi AC791N / WL82)
 - **Display:** 240×240 SPI LCD
 - **Audio:** Codec at 44117.6 Hz
-- **Controls:** 27 note keys, labeled buttons, four encoders (K1–K4), MASTER pot
+- **Controls:** 27 note keys, 14 labeled buttons, seven encoders (K1–K4 parameter knobs plus cursor/page/fine), MASTER pot
 - **Base HAL:** [Felucca](https://github.com/hugelton/Felucca) (pinned commit; see feature 001)
 
 Related community firmwares (patterns only, not song formats): [Sidou](https://github.com/dsablic/sidou), [Chipbox](https://github.com/pbarilla/chipbox), [OPN-1](https://github.com/putchdev/opn-1), [fm1-nes](https://github.com/Keitark/fm1-nes). Stock open firmware: [fm1_open](https://github.com/m-vave/fm1_open) (binary SDK — not our app base).
@@ -98,6 +98,10 @@ The composer is a fully graphical, multi-screen UI on the 240 x 240 panel. There
 Every control has a job on every screen, or an on-screen *unused here* message; the full table is [docs/ui/controls-matrix.md](docs/ui/controls-matrix.md) and text snapshots of every screen are in [docs/ui/screens.md](docs/ui/screens.md). SAVE and REC are labelled stubs until features 006 and 007.
 
 The composer is verified on a real FM-1 ([docs/hardware/checklist-005.md](docs/hardware/checklist-005.md)): all 14 button ids are identified, every control is mapped per screen, and the image builds, boots, edits and plays within the audio budget. PRESETS, ALGORITHM and SCL do not exist as buttons on the device, so the instrument-list and scale pages were dropped; the instrument screen selects instruments and GLO exposes the song root and mode. Compile latency for a large pattern set is still unmeasured.
+
+## Emulator testing
+
+Before flashing, boot the firmware unchanged in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) to iterate on UI and audio: `make emu-run`, `make emu-test`, `make emu-correlate`. This is a pre-hardware gate, not a substitute for the hardware checklist (Constitution VII). See [`docs/emulator.md`](docs/emulator.md).
 
 ## Disclaimer
 

@@ -21,6 +21,7 @@ Root [LICENSE](LICENSE) is Apache-2.0 and applies to project-authored material t
 | BeatBax CLI / language | Compatibility oracle for `.bax` | MIT (BeatBax) | External tool for verify/play; do not vendor the whole monorepo into firmware |
 | Sidou / Chipbox / OPN-1 / fm1-nes / fm1_open | Reference patterns | Various (often GPL) | **Patterns and docs only** — do not copy their synth or song-format sources into this tree |
 | Official FM-1 binary SDK (`fm1_open`) | Stock workstation | Binary SDK terms | **Not** used as the BeatBax synth engine |
+| [fm1-emu](https://github.com/joakimeriksson/fm1-emu) | FM-1 emulator for pre-flash UI/audio testing | MIT | External tool (invoked via CLI); not linked into firmware or host code |
 
 Firmware application sources under `firmware/app/` carry SPDX `GPL-3.0-or-later`. A combined image that includes felucca-bsp is distributed as a GPL work with corresponding source.
 
