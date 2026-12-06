@@ -48,11 +48,21 @@ jobs:
           echo "JIELI_TOOLCHAIN=$HOME/.jieli/toolchain" >> "$GITHUB_ENV"
 
       # --- JieLi AC79 SDK (packaging only; firmware/README.md uses the Gitee mirror) ---
+      # Gitee can drop the TLS connection mid-fetch from GitHub's runners; retry a few times.
       - name: Fetch AC79 SDK
         run: |
-          SDK_URL=https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git \
-            sh firmware/third_party/felucca-bsp/tools/get_sdk.sh
-          echo "AC79_SDK=$HOME/.jieli/ac79-sdk" >> "$GITHUB_ENV"
+          for i in 1 2 3 4 5; do
+            if SDK_URL=https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git \
+                sh firmware/third_party/felucca-bsp/tools/get_sdk.sh; then
+              echo "AC79_SDK=$HOME/.jieli/ac79-sdk" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "AC79 SDK fetch attempt $i failed; retrying in 10s"
+            rm -rf "$HOME/.jieli/ac79-sdk"
+            sleep 10
+          done
+          echo "::error::AC79 SDK fetch failed after 5 attempts"
+          exit 1
 
       # --- Build + package the device player, then boot it and correlate audio ---
       - name: Build and package device player
