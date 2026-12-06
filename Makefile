@@ -42,18 +42,22 @@ APP_DIR  := firmware/app
 BUILD    := $(APP_DIR)/build
 PRODUCT  := FM-1_1001
 # Default image: the current app. NAME_PLAYER (the device player) embeds grassland_dash
-# and is used for the emulator audio correlation.
-NAME        := beatbax-fm1-005-composer
-NAME_PLAYER := beatbax-fm1-004
+# and is used for the emulator audio correlation. Names are product-stable: they no
+# longer carry the feature number that first shipped the image.
+NAME        := beatbax-fm1-composer
+NAME_PLAYER := beatbax-fm1-player
+NAME_SELFTEST := beatbax-fm1-selftest
 FWSC        := $(BUILD)/$(NAME).fwsc
 FWSC_PLAYER := $(BUILD)/$(NAME_PLAYER).fwsc
+FWSC_SELFTEST := $(BUILD)/$(NAME_SELFTEST).fwsc
 
 export JIELI_TOOLCHAIN ?= $(HOME)/.jieli/toolchain
 export AC79_SDK        ?= $(HOME)/.jieli/ac79-sdk
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all clean build build-player build-loader package package-player test test-host test-unit \
+.PHONY: help all clean build build-player build-selftest build-loader package package-player \
+	package-selftest test test-host test-unit \
 	test-coverage test-render test-compare test-engine test-composer engine-mem render-bax \
 	controls-matrix emu-run emu-test emu-correlate
 
@@ -74,6 +78,8 @@ help:
 	@echo "  make package         build + pack the composer ($(FWSC))"
 	@echo "  make build-player    build the device player ($(NAME_PLAYER).bin)"
 	@echo "  make package-player  build + pack the device player ($(FWSC_PLAYER))"
+	@echo "  make build-selftest  build the engine self-test ($(NAME_SELFTEST).bin)"
+	@echo "  make package-selftest build + pack the self-test ($(FWSC_SELFTEST))"
 	@echo "  make all             alias for package"
 	@echo ""
 	@echo "Emulator (fm1-emu master; set FM1_EMU_DIR):"
@@ -209,6 +215,9 @@ build:
 build-player:
 	cd $(APP_DIR) && sh ./build.sh player
 
+build-selftest:
+	cd $(APP_DIR) && sh ./build.sh selftest
+
 # The update loader (ota.bin), built from the felucca-bsp source. Packaging uses this
 # instead of the gitignored known-good/felucca-ota.bin (extracted from a Felucca release),
 # so the build is reproducible from committed sources alone.
@@ -222,6 +231,10 @@ package: build build-loader
 package-player: build-player build-loader
 	cd $(APP_DIR) && python3 ./pack_with_felucca_ota.py \
 		build/$(NAME_PLAYER).bin build/$(NAME_PLAYER).fwsc --product $(PRODUCT) --ota build/ota.bin
+
+package-selftest: build-selftest build-loader
+	cd $(APP_DIR) && python3 ./pack_with_felucca_ota.py \
+		build/$(NAME_SELFTEST).bin build/$(NAME_SELFTEST).fwsc --product $(PRODUCT) --ota build/ota.bin
 
 # --- Emulator (fm1-emu) pre-hardware testing ---
 # FM1_EMU_DIR points at the directory with fm1-emu / fm1-live (see docs/emulator.md).

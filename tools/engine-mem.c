@@ -35,6 +35,7 @@
 
 #include "bax_rt.h"
 #include "gb_embed.h"
+#include "gb_expand.h"
 #include "song_parse.h"
 #include "song_write.h"
 
@@ -46,6 +47,8 @@
 #define DEVICE_RATE 44118u
 #define STACK_ARENA (512u * 1024u)
 #define PAINT 0xA5
+
+static int g_breakdown; /* feature 010: print a per-type model breakdown */
 
 static char *read_all(const char *path, size_t *len) {
     FILE *fp = fopen(path, "rb");
@@ -91,6 +94,7 @@ static char *read_all(const char *path, size_t *len) {
 typedef struct {
     size_t parse_hw, write_hw, compile_hw;
     size_t model_live, blob_live, canon_len;
+    uint32_t blob_events, blob_insts, blob_fxs; /* feature 010: blob record counts */
     int ok; /* 1 = completed, 0 = refused by the engine itself (not memory) */
 } phases_t;
 
@@ -122,6 +126,9 @@ static int run_pipeline(const char *text, size_t len, phases_t *ph) {
     }
     size_t compile_hw = bax_mem_high_water();
     size_t blob_live = bax_mem_in_use() - model_live;
+    uint32_t blob_events = blob.event_count;
+    uint32_t blob_insts = blob.inst_count;
+    uint32_t blob_fxs = blob.fx_count;
     gb_blob_free(&blob);
     bax_song_free(&song);
     if (ph) {
@@ -130,13 +137,70 @@ static int run_pipeline(const char *text, size_t len, phases_t *ph) {
         ph->compile_hw = compile_hw;
         ph->model_live = model_live;
         ph->blob_live = blob_live;
+        ph->blob_events = blob_events;
+        ph->blob_insts = blob_insts;
+        ph->blob_fxs = blob_fxs;
         ph->canon_len = canon_len;
         ph->ok = 1;
     }
     return 1;
 }
 
-/* ---- stack measurement ---- */
+/* ---- per-type model breakdown (feature 010, T002) ---- */
+
+static void report_model(const bax_song_t *song) {
+    size_t n_tok = 0, n_step = 0, n_item = 0, n_ref = 0, n_part = 0, n_form_ref = 0;
+    size_t rhs_bytes = 0, ref_bytes = 0, sec_bytes = 0, form_bytes = 0;
+    size_t i, j, k;
+
+    for (i = 0; i < song->pattern_count; i++) {
+        const bax_pattern_t *p = &song->patterns[i];
+        n_tok += p->token_count;
+        rhs_bytes += p->rhs ? strlen(p->rhs) + 1 : 0;
+    }
+    for (i = 0; i < song->subpattern_count; i++)
+        n_step += song->subpatterns[i].step_count;
+    for (i = 0; i < song->sequence_count; i++)
+        n_item += song->sequences[i].item_count;
+    for (i = 0; i < BAX_MAX_CHANNELS; i++) {
+        n_ref += song->channels[i].ref_count;
+        for (j = 0; j < song->channels[i].ref_count; j++)
+            ref_bytes += song->channels[i].ref_names[j] ? strlen(song->channels[i].ref_names[j]) + 1 : 0;
+    }
+    for (i = 0; i < song->section_count; i++) {
+        const bax_section_t *s = &song->sections[i];
+        n_part += s->part_count;
+        for (j = 0; j < s->part_count; j++)
+            for (k = 0; k < s->parts[j].pattern_count; k++)
+                sec_bytes += s->parts[j].patterns[k] ? strlen(s->parts[j].patterns[k]) + 1 : 0;
+    }
+    for (i = 0; i < song->form_count; i++) {
+        const bax_form_t *f = &song->forms[i];
+        n_form_ref += f->section_count;
+        for (j = 0; j < f->section_count; j++)
+            form_bytes += f->section_names[j] ? strlen(f->section_names[j]) + 1 : 0;
+    }
+
+    printf("  model breakdown (theoretical sizeof sum; allocator adds 8 B/block):\n");
+    printf("    song fixed              %4zu x %4zu = %6zu\n", (size_t)1, sizeof(bax_song_t), sizeof(bax_song_t));
+    printf("    instruments             %4zu x %4zu = %6zu\n", song->instrument_count, sizeof(bax_instrument_t), song->instrument_count * sizeof(bax_instrument_t));
+    printf("    effects                 %4zu x %4zu = %6zu\n", song->effect_count, sizeof(bax_effect_t), song->effect_count * sizeof(bax_effect_t));
+    printf("    patterns                %4zu x %4zu = %6zu\n", song->pattern_count, sizeof(bax_pattern_t), song->pattern_count * sizeof(bax_pattern_t));
+    printf("    pattern tokens          %4zu x %4zu = %6zu   <-- dominant\n", n_tok, sizeof(bax_pat_token_t), n_tok * sizeof(bax_pat_token_t));
+    printf("    pattern rhs strings                         %6zu\n", rhs_bytes);
+    printf("    subpatterns             %4zu x %4zu = %6zu\n", song->subpattern_count, sizeof(bax_subpat_t), song->subpattern_count * sizeof(bax_subpat_t));
+    printf("    subpat steps            %4zu x %4zu = %6zu\n", n_step, sizeof(bax_subpat_step_t), n_step * sizeof(bax_subpat_step_t));
+    printf("    sequences               %4zu x %4zu = %6zu\n", song->sequence_count, sizeof(bax_sequence_t), song->sequence_count * sizeof(bax_sequence_t));
+    printf("    sequence items          %4zu x %4zu = %6zu\n", n_item, sizeof(bax_seq_item_t), n_item * sizeof(bax_seq_item_t));
+    printf("    sections                %4zu x %4zu = %6zu\n", song->section_count, sizeof(bax_section_t), song->section_count * sizeof(bax_section_t));
+    printf("    section parts           %4zu x %4zu = %6zu\n", n_part, sizeof(bax_section_part_t), n_part * sizeof(bax_section_part_t));
+    printf("    section pattern refs                        %6zu\n", sec_bytes);
+    printf("    forms                   %4zu x %4zu = %6zu\n", song->form_count, sizeof(bax_form_t), song->form_count * sizeof(bax_form_t));
+    printf("    form section refs                           %6zu\n", form_bytes);
+    printf("    channels                %4zu x %4zu = %6zu\n", (size_t)BAX_MAX_CHANNELS, sizeof(bax_channel_t), (size_t)BAX_MAX_CHANNELS * sizeof(bax_channel_t));
+    printf("    channel ref strings                         %6zu\n", ref_bytes);
+    printf("    measured model_live                         %6zu\n", bax_mem_in_use());
+}
 
 static const char *g_text;
 static size_t g_len;
@@ -192,15 +256,21 @@ static size_t min_pool(const char *text, size_t len) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) {
-        fprintf(stderr, "usage: engine-mem <song.bax> ...\n");
+    int first = 1;
+    int i;
+    while (first < argc && strcmp(argv[first], "--breakdown") == 0) {
+        g_breakdown = 1;
+        first++;
+    }
+    if (first >= argc) {
+        fprintf(stderr, "usage: engine-mem [--breakdown] <song.bax> ...\n");
         return 2;
     }
     printf("%-46s %9s %9s %9s %9s %9s %9s %9s\n", "fixture", "parse_hw", "write_hw", "comp_hw",
            "model", "blob", "min_pool", "stack");
     size_t m_parse = 0, m_write = 0, m_comp = 0, m_pool = 0, m_stack = 0;
     int rows = 0;
-    for (int i = 1; i < argc; i++) {
+    for (i = first; i < argc; i++) {
         size_t len = 0;
         char *text = read_all(argv[i], &len);
         if (!text) continue;
@@ -210,6 +280,25 @@ int main(int argc, char **argv) {
         if (!run_pipeline(text, len, &ph) || !ph.ok) {
             free(text);
             continue; /* refused for a non-memory reason; nothing to size */
+        }
+        if (g_breakdown) {
+            bax_song_t song;
+            bax_error_t err;
+            printf("\n%s\n", argv[i]);
+            if (bax_song_parse(text, len, &song, &err)) {
+                report_model(&song);
+                bax_song_free(&song);
+            }
+            printf("  compile transient: resolved events %u x %zu = %zu\n",
+                   ph.blob_events, sizeof(gb_resolved_event_t),
+                   (size_t)ph.blob_events * sizeof(gb_resolved_event_t));
+            printf("  blob: insts %u x %zu + fxs %u x %zu + events %u x %zu = %zu (measured %zu)\n",
+                   ph.blob_insts, sizeof(gb_song_inst_t), ph.blob_fxs, sizeof(gb_song_fx_t),
+                   ph.blob_events, sizeof(gb_song_event_t),
+                   (size_t)ph.blob_insts * sizeof(gb_song_inst_t) +
+                       (size_t)ph.blob_fxs * sizeof(gb_song_fx_t) +
+                       (size_t)ph.blob_events * sizeof(gb_song_event_t),
+                   ph.blob_live);
         }
         size_t pool = min_pool(text, len);
         g_text = text;

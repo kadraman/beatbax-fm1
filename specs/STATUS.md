@@ -6,7 +6,6 @@ Next available feature number: **011**
 
 | ID | Slug | Status | Area | Issue | Summary |
 |----|------|--------|------|-------|---------|
-| 010 | [production-memory-budget](features/010-production-memory-budget/) | draft | song-model | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | Choose/implement the production on-device song-memory budget (slim model and/or validate SRAM) |
 | 006 | [store-usb-transfer](features/006-store-usb-transfer/) | draft | firmware | [#6](https://github.com/kadraman/beatbax-fm1/issues/6) | Flash store + host USB transfer of `.bax` |
 | 007 | [live-play-record](features/007-live-play-record/) | draft | firmware | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) | Keys, USB MIDI, REC into patterns |
 
@@ -21,6 +20,7 @@ Next available feature number: **011**
 | 005 | [graphical-composer](complete/005-graphical-composer/) | complete | ui | [#5](https://github.com/kadraman/beatbax-fm1/issues/5) | Song / Pattern / Sequence / Instrument / Mix screens |
 | 008 | [effect-parity](complete/008-effect-parity/) | complete | audio | — | Complete vib/arp/port/bend parity; refuse unsupported effect tokens |
 | 009 | [device-song-engine](complete/009-device-song-engine/) | complete | song-model | [#15](https://github.com/kadraman/beatbax-fm1/issues/15) | Run the shared song engine (parse, model, compile, write) on the FM-1; prerequisite for 005–007 |
+| 010 | [production-memory-budget](complete/010-production-memory-budget/) | complete | song-model | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | Choose/implement the production on-device song-memory budget (slim model and/or validate SRAM) |
 
 ## Archive (`specs/archive/`)
 

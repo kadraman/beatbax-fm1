@@ -39,9 +39,9 @@ typedef struct {
     gb_ev_kind_t kind;
     uint32_t start_sample;
     uint32_t len_samples;
-    int midi; /* NOTE: resolved MIDI; NAMED: -1 (resolved at render) */
-    char inst[BAX_MAX_NAME_LEN];
-    char effect[BAX_MAX_NAME_LEN];
+    int midi;         /* NOTE: resolved MIDI; NAMED: -1 (resolved at render) */
+    int inst_index;   /* resolved instrument index, or -1 if unknown (feature 010) */
+    int fx_index;     /* resolved effect index, or -1 if none/unknown */
     int vol_override; /* -1 = none */
 } gb_ev_t;
 
@@ -56,6 +56,21 @@ typedef struct {
     uint32_t sample_rate;
     uint32_t bpm;
 } gb_expand_ctx_t;
+
+/* Resolve a name to its index in the song, or -1. The name is looked up here so
+ * gb_ev_t can store indices instead of 64-byte name buffers (feature 010: the
+ * per-event name buffers were ~87% of gb_ev_t's size). */
+static int resolve_inst_index(const gb_expand_ctx_t *c, const char *name) {
+    const bax_instrument_t *p = bax_song_find_instrument(c->song, name);
+    return p ? (int)(p - c->song->instruments) : -1;
+}
+
+static int resolve_fx_index(const gb_expand_ctx_t *c, const char *name) {
+    const bax_effect_t *p;
+    if (!name || !name[0]) return -1;
+    p = bax_song_find_effect(c->song, name);
+    return p ? (int)(p - c->song->effects) : -1;
+}
 
 static uint32_t step_to_sample(const gb_expand_ctx_t *c, uint64_t step) {
     /* BeatBax rounds note starts to the nearest sample frame (pcmRenderer:
@@ -191,7 +206,8 @@ static bool expand_pattern(gb_expand_ctx_t *ctx, gb_ev_list_t *list,
                     memset(&ev, 0, sizeof(ev));
                     ev.kind = GB_EV_NAMED;
                     ev.midi = -1;
-                    bax_snprintf(ev.inst, sizeof(ev.inst), "%s", t->text);
+                    ev.inst_index = resolve_inst_index(ctx, t->text);
+                    ev.fx_index = -1;
                     ev.start_sample = step_to_sample(ctx, *step);
                     ev.len_samples = dur_to_samples(ctx, *step, 1);
                     ev.vol_override = (cur_vol >= 0) ? cur_vol : vol_override;
@@ -213,13 +229,14 @@ static bool expand_pattern(gb_expand_ctx_t *ctx, gb_ev_list_t *list,
                 }
                 int midi = (t->octave + 1) * 12 + t->semitone + oct_offset * 12;
                 int dur = t->duration > 0 ? t->duration : 1;
+                const char *effname =
+                    t->effect_name[0] ? t->effect_name : (default_effect ? default_effect : "");
                 gb_ev_t ev;
                 memset(&ev, 0, sizeof(ev));
                 ev.kind = GB_EV_NOTE;
                 ev.midi = midi;
-                bax_snprintf(ev.inst, sizeof(ev.inst), "%s", inst);
-                bax_snprintf(ev.effect, sizeof(ev.effect), "%s",
-                         t->effect_name[0] ? t->effect_name : (default_effect ? default_effect : ""));
+                ev.inst_index = resolve_inst_index(ctx, inst);
+                ev.fx_index = resolve_fx_index(ctx, effname);
                 ev.start_sample = step_to_sample(ctx, *step);
                 ev.len_samples = dur_to_samples(ctx, *step, (uint64_t)dur);
                 ev.vol_override = (cur_vol >= 0) ? cur_vol : vol_override;
@@ -505,10 +522,10 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
     for (int c = 0; c < BAX_MAX_CHANNELS; c++) {
         for (size_t i = 0; i < lists[c].count; i++) {
             const gb_ev_t *ev = &lists[c].items[i];
-            const bax_instrument_t *inst = bax_song_find_instrument(song, ev->inst);
-            if (!inst) {
+            if (ev->inst_index < 0) {
                 continue;
             }
+            const bax_instrument_t *inst = &song->instruments[ev->inst_index];
             int midi = ev->midi;
             if (ev->kind == GB_EV_NAMED) {
                 midi = gb_note_str_to_midi(inst->note);
@@ -545,31 +562,28 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
             r.start = ev->start_sample;
             r.len = len;
             r.midi = midi;
-            r.inst_index = (int)(inst - song->instruments);
-            r.fx_index = -1;
-            if (ev->effect[0]) {
-                const bax_effect_t *fx = bax_song_find_effect(song, ev->effect);
-                if (fx) {
-                    if (fx->type == BAX_EFFECT_OTHER) {
-                        /* Out-of-scope effect token (trem / volSlide / cut / retrig /
-                         * echo / panning …). Refuse with a named reason rather than
-                         * silently dropping it (constitution IV). The parser keeps
-                         * BAX_EFFECT_OTHER for round-trip fidelity; only rendering
-                         * refuses. */
-                        char tok[24];
-                        const char *colon = strchr(fx->raw_expr, ':');
-                        size_t tl = colon ? (size_t)(colon - fx->raw_expr) : strlen(fx->raw_expr);
-                        if (tl >= sizeof(tok)) tl = sizeof(tok) - 1;
-                        memcpy(tok, fx->raw_expr, tl);
-                        tok[tl] = '\0';
-                        if (errbuf && errbuf_len) {
-                            bax_snprintf(errbuf, errbuf_len, "unsupported effect: %s", tok);
-                        }
-                        for (int cc = 0; cc < BAX_MAX_CHANNELS; cc++) bax_free(lists[cc].items);
-                        gb_resolved_list_free(list);
-                        return false;
+            r.inst_index = ev->inst_index;
+            r.fx_index = ev->fx_index;
+            if (ev->fx_index >= 0) {
+                const bax_effect_t *fx = &song->effects[ev->fx_index];
+                if (fx->type == BAX_EFFECT_OTHER) {
+                    /* Out-of-scope effect token (trem / volSlide / cut / retrig /
+                     * echo / panning …). Refuse with a named reason rather than
+                     * silently dropping it (constitution IV). The parser keeps
+                     * BAX_EFFECT_OTHER for round-trip fidelity; only rendering
+                     * refuses. */
+                    char tok[24];
+                    const char *colon = strchr(fx->raw_expr, ':');
+                    size_t tl = colon ? (size_t)(colon - fx->raw_expr) : strlen(fx->raw_expr);
+                    if (tl >= sizeof(tok)) tl = sizeof(tok) - 1;
+                    memcpy(tok, fx->raw_expr, tl);
+                    tok[tl] = '\0';
+                    if (errbuf && errbuf_len) {
+                        bax_snprintf(errbuf, errbuf_len, "unsupported effect: %s", tok);
                     }
-                    r.fx_index = (int)(fx - song->effects);
+                    for (int cc = 0; cc < BAX_MAX_CHANNELS; cc++) bax_free(lists[cc].items);
+                    gb_resolved_list_free(list);
+                    return false;
                 }
             }
             r.vol_override = ev->vol_override;

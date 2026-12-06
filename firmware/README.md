@@ -44,7 +44,7 @@ into an error. Engine code runs from flash (XIP); it reaches the SRAM renderer t
 
 ```bash
 sh check_engine.sh     # compile every engine source with pi32 clang; prints size and sizeof()s
-sh build.sh selftest   # -> app/build/beatbax-fm1-009-selftest.bin
+sh build.sh selftest   # -> app/build/beatbax-fm1-selftest.bin
 ```
 
 `app/engine_selftest.c` is a separate image (no audio) that parses an embedded song,
@@ -55,13 +55,23 @@ into `app/engine_selftest_data.h`. See [`../docs/engine.md`](../docs/engine.md) 
 [`../docs/hardware/checklist-009.md`](../docs/hardware/checklist-009.md) — **shipped
 (feature 009 complete)**: self-test PASS on the FM-1.
 
+## Feature 010 — production memory budget
+
+The linker `RAM` region is extended from 96 KB to **432 KB** (`app/app.ld`, up to the user-stack
+guard at `0x01C74000`), and the production engine pool is **224 KiB** (`BAX_POOL_BYTES`). This lets
+the composer and the engine self-test load, compile and play real songs — including `grassland_dash`
+(the composer's start song) and the largest tracked fixture `advanced_modifiers_demo` — within RAM.
+The expansion transient `gb_ev_t` was slimmed (two 64-byte name buffers → resolved indices), cutting
+the compile high-water ~37% with golden fingerprints byte-identical. The added SRAM span is
+validated by [`../docs/hardware/checklist-010.md`](../docs/hardware/checklist-010.md).
+
 ## Feature 005 — graphical composer
 
 `app/composer_app.c` is the hardware shell around the portable composer core in [`../host/composer/`](../host/composer/): it feeds buttons, encoders, note keys and the MASTER pot in as events, draws the screens through [`app/ui/gfx.c`](app/ui/gfx.c) (a dirty-run flush of a 24 x 20 character grid; no frame buffer), and compiles and streams the song with the feature 009 engine.
 
 ```bash
-make build            # -> app/build/beatbax-fm1-005-composer.bin
-BAX_POOL_BYTES=65536 sh app/build.sh composer   # change the engine pool (default 68 KiB)
+make build            # -> app/build/beatbax-fm1-composer.bin
+BAX_POOL_BYTES=229376 sh app/build.sh composer   # change the engine pool (default 224 KiB, feature 010)
 ```
 
 The audio callback is the only writer of the stream and of the audition note; the main loop raises `rt_busy` (callback outputs silence) before it recompiles or frees the blob. A new song starts empty; loading and saving is feature 006. See [`../docs/hardware/checklist-005.md`](../docs/hardware/checklist-005.md) — **the hardware rows are unrun** and most buttons are unidentified.
@@ -107,7 +117,7 @@ The audio callback is the only writer of the stream and of the audition note; th
 export JIELI_TOOLCHAIN=~/.jieli/toolchain   # or your Windows/WSL path
 cd firmware/app
 sh build.sh
-# -> firmware/app/build/beatbax-fm1-004.bin
+# -> firmware/app/build/beatbax-fm1-player.bin
 sh build_loader.sh
 # -> firmware/app/build/ota.bin
 ```
@@ -138,10 +148,10 @@ not been validated on hardware yet):
 export AC79_SDK="$HOME/.jieli/ac79-sdk"
 # ota lives at app/known-good/felucca-ota.bin (from felucca-1.7.0.fwsc)
 python3 pack_with_felucca_ota.py \
-  build/beatbax-fm1-004.bin build/beatbax-fm1-004.fwsc --product FM-1_1001
+  build/beatbax-fm1-player.bin build/beatbax-fm1-player.fwsc --product FM-1_1001
 ```
 
-Upload `build/beatbax-fm1-004.fwsc` with **M-Flasher**. On a first install from
+Upload `build/beatbax-fm1-player.fwsc` with **M-Flasher**. On a first install from
 stock, let M-Flasher install the bootloader (m-bootloader) too; it adds recovery
 by holding **REC** on reboot. See [`../docs/hardware/recovery.md`](../docs/hardware/recovery.md).
 Expect USB product `BeatBax FM-1`.

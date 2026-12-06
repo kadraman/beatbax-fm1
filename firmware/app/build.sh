@@ -8,9 +8,9 @@
 #   export AC79_SDK=/path/to/fw-AC79_AIoT_SDK
 #
 # Usage: build.sh [player|selftest|composer]
-#   player   (default)  feature 004 device player      -> build/beatbax-fm1-004.bin
-#   selftest            feature 009 engine self-test    -> build/beatbax-fm1-009-selftest.bin
-#   composer            feature 005 graphical composer  -> build/beatbax-fm1-005-composer.bin
+#   player   (default)  device player                  -> build/beatbax-fm1-player.bin
+#   selftest            engine self-test               -> build/beatbax-fm1-selftest.bin
+#   composer            graphical composer             -> build/beatbax-fm1-composer.bin
 #                       (BAX_POOL_BYTES=n sets the engine pool; default in composer_app.c)
 set -e
 IMAGE="${1:-player}"
@@ -20,9 +20,9 @@ ROOT="$HERE/../.."
 BSP="$HERE/../third_party/felucca-bsp"
 OUT="$HERE/build"
 case "$IMAGE" in
-    player)   NAME=beatbax-fm1-004 ;;
-    selftest) NAME=beatbax-fm1-009-selftest ;;
-    composer) NAME=beatbax-fm1-005-composer ;;
+    player)   NAME=beatbax-fm1-player ;;
+    selftest) NAME=beatbax-fm1-selftest ;;
+    composer) NAME=beatbax-fm1-composer ;;
     *) echo "usage: build.sh [player|selftest|composer]" >&2; exit 2 ;;
 esac
 

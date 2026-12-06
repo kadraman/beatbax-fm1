@@ -1,21 +1,24 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 BeatBax FM-1 contributors
  *
- * Feature 009 on-device song engine self-test image for the M-VAVE FM-1.
+ * Feature 009 + 010 on-device song engine self-test image for the M-VAVE FM-1.
  *
  * Runs the SAME engine sources the host tests use (host/song, host/render/gameboy)
- * on the AC791N against a fixed pool in .bss, then shows PASS or FAIL:
+ * on the AC791N against a fixed production pool in .bss, then shows PASS or FAIL:
  *
  *   1. parse an embedded `.bax`                       (song parse)
  *   2. write canonical text, compare length + FNV     (canonical writer)
  *   3. compile the song blob, compare fingerprint     (expand + lower + streaming peak scale)
- *   4. parse an embedded song that cannot fit the pool: it MUST be refused with
+ *   4. parse the largest tracked fixture the same way (feature 010: the budget's upper bound)
+ *   5. parse the PASS song in an undersized pool: it MUST be refused with
  *      BAX_ERR_OUT_OF_MEMORY and leave the pool empty
- *   5. repeat 1-3: identical fingerprints and identical pool high-water
+ *   6. walk the previously-unvalidated SRAM span and prove it reads back (feature 010)
+ *   7. repeat 1-3: identical fingerprints and identical pool high-water
  *
  * Expected values are computed on the host by tools/gen-selftest-data.py (from
- * engine_dump) into engine_selftest_data.h. Pool high-water and user-stack depth
- * are measured and shown so they can be recorded in docs/hardware/checklist-009.md.
+ * engine_dump) into engine_selftest_data.h. Pool high-water, user-stack depth and
+ * the extended-SRAM check are measured so they can be recorded in
+ * docs/hardware/checklist-010.md.
  *
  * No audio is produced. The display, input rescue (hold PLAY at power-on),
  * USB-MIDI and OTA hooks mirror player.c so the image can be replaced over USB.
@@ -64,11 +67,14 @@ extern void isr_timer5(void);
 
 enum { BB_BTN_PLAY = 12 };
 
-/* Pool for the engine allocator. 64 KB fits the PASS song (host measured 36 KB)
- * and is below the 96 KB RAM region minus the ~4 KB of image state; the REFUSE
- * song needs ~164 KB so it must be refused. See docs/engine.md. */
-#define BAX_POOL_BYTES (64u * 1024u)
+/* Production engine pool (feature 010). Sized from the measured device high-water:
+ * grassland_dash needs ~103 KB (host), the largest fixture ~204 KB, so 224 KB fits
+ * both with headroom and lives in the RAM region extended by app.ld to 432 KB.
+ * A second, undersized pool proves the engine still refuses cleanly (US2). */
+#define BAX_POOL_BYTES (224u * 1024u)
+#define BAX_POOL_SMALL (64u * 1024u)
 static uint8_t g_pool[BAX_POOL_BYTES] __attribute__((aligned(8)));
+static uint8_t g_pool_small[BAX_POOL_SMALL] __attribute__((aligned(8)));
 
 #define DEVICE_RATE 44118u
 #define STACK_PAINT 0xA5A5A5A5u
@@ -275,24 +281,19 @@ static void lcd_number(uint32_t x, uint32_t y, uint32_t v, uint16_t fg, uint16_t
         lcd_glyph(x + i++ * 10u, y, d[--n], fg, bg);
 }
 
-/* Eight hex digits (0-9, A-F share glyph indices 0-15). */
-static void lcd_hex32(uint32_t x, uint32_t y, uint32_t v, uint16_t fg, uint16_t bg)
-{
-    uint32_t i;
-    for (i = 0; i < 8u; i++)
-        lcd_glyph(x + i * 10u, y, (v >> (28u - 4u * i)) & 0xFu, fg, bg);
-}
-
 /* ---- self-test ---- */
 
 typedef struct {
     uint8_t parse_ok;
     uint8_t write_ok;
     uint8_t compile_ok;
+    uint8_t large_ok;    /* largest fixture parses/compiles/writes (feature 010) */
     uint8_t refuse_ok;
+    uint8_t ram_ok;      /* extended SRAM span reads back (feature 010) */
     uint8_t repeat_ok;
     uint32_t canon_len, canon_fnv, blob_fnv;
-    uint32_t hw_first, hw_repeat; /* pool high-water of each pass run, bytes */
+    uint32_t large_canon_fnv, large_blob_fnv;
+    uint32_t hw_first, hw_repeat, hw_large; /* pool high-water of each run, bytes */
     uint32_t pool_cap;
     uint32_t stack_depth; /* bytes of user stack touched */
     uint32_t stack_total; /* bytes of user stack available */
@@ -300,9 +301,11 @@ typedef struct {
 
 static selftest_result_t res;
 
-/* One parse -> write -> compile -> free pass over the PASS song. Returns the
+/* One parse -> write -> compile -> free pass over an embedded song. Returns the
  * stage reached (0 parse failed, 1 write failed, 2 compile failed, 3 all ok). */
-static int pass_once(uint32_t *canon_len, uint32_t *canon_fnv, uint32_t *blob_fnv, uint32_t *hw)
+static int pass_once(const unsigned char *text, size_t text_len,
+                     uint32_t expected_events, uint32_t expected_frames, uint32_t expected_scale,
+                     uint32_t *canon_len, uint32_t *canon_fnv, uint32_t *blob_fnv, uint32_t *hw)
 {
     bax_song_t song;
     bax_error_t err;
@@ -313,7 +316,7 @@ static int pass_once(uint32_t *canon_len, uint32_t *canon_fnv, uint32_t *blob_fn
     int stage = 0;
 
     bax_mem_reset_high_water();
-    if (!bax_song_parse((const char *)selftest_pass_text, sizeof(selftest_pass_text), &song, &err))
+    if (!bax_song_parse((const char *)text, text_len, &song, &err))
         goto done;
     stage = 1;
     if (!bax_song_write_alloc(&song, &canon, &clen)) {
@@ -329,8 +332,8 @@ static int pass_once(uint32_t *canon_len, uint32_t *canon_fnv, uint32_t *blob_fn
         goto done;
     }
     *blob_fnv = gb_fingerprint_blob(&blob);
-    if (blob.event_count != SELFTEST_PASS_EVENTS || blob.total_frames != SELFTEST_PASS_FRAMES ||
-        blob.scale != SELFTEST_PASS_SCALE)
+    if (blob.event_count != expected_events || blob.total_frames != expected_frames ||
+        blob.scale != expected_scale)
         *blob_fnv ^= 0xFFFFFFFFu; /* force a mismatch: header fields differ */
     gb_blob_free(&blob);
     bax_song_free(&song);
@@ -345,16 +348,49 @@ static int pool_empty(void)
     return bax_mem_in_use() == 0u && bax_mem_live_blocks() == 0u;
 }
 
+/* Feature 010: prove the previously-unvalidated SRAM span reads back what we
+ * write. The app's own .bss (including the pool) already exercises the bottom of
+ * the extended region via the engine; this walks the remainder up to the stack
+ * guard word at _guard0. A mismatched read (or a bus fault from an unmapped span)
+ * is a failure. */
+static int ram_stress_ok(void)
+{
+    volatile uint32_t *p;
+    uint32_t lo = (uint32_t)(uintptr_t)_bss_end;
+    uint32_t hi = (uint32_t)(uintptr_t)_guard0;
+    uint32_t seed = 0x9E3779B9u;
+    if (lo > hi)
+        return 0;
+    lo = (lo + 3u) & ~3u;
+    if (lo >= hi)
+        return 1; /* nothing left to walk; the pool itself spans the extension */
+    for (p = (volatile uint32_t *)(uintptr_t)lo; (uint32_t)(uintptr_t)p < hi; p++) {
+        *p = seed;
+        seed = seed * 1664525u + 1013904223u;
+    }
+    seed = 0x9E3779B9u;
+    for (p = (volatile uint32_t *)(uintptr_t)lo; (uint32_t)(uintptr_t)p < hi; p++) {
+        uint32_t want = seed;
+        seed = seed * 1664525u + 1013904223u;
+        if (*p != want)
+            return 0;
+    }
+    return 1;
+}
+
 static __attribute__((noinline)) void run_selftest(void)
 {
     uint32_t canon_len2 = 0, canon_fnv2 = 0, blob_fnv2 = 0, hw2 = 0;
+    uint32_t large_len = 0;
     uint32_t *p;
     volatile uint32_t marker = 0; /* its address approximates the current stack position */
     uint32_t sp = (uint32_t)(uintptr_t)&marker;
     int stage;
 
-    res.parse_ok = res.write_ok = res.compile_ok = res.refuse_ok = res.repeat_ok = 0;
-    res.canon_len = res.canon_fnv = res.blob_fnv = res.hw_first = res.hw_repeat = 0;
+    res.parse_ok = res.write_ok = res.compile_ok = res.large_ok = res.refuse_ok = res.ram_ok =
+        res.repeat_ok = 0;
+    res.canon_len = res.canon_fnv = res.blob_fnv = res.hw_first = res.hw_repeat = res.hw_large = 0;
+    res.large_canon_fnv = res.large_blob_fnv = 0;
 
     /* Paint the unused user stack below the current frame, then measure how far
      * the engine digs. */
@@ -368,26 +404,46 @@ static __attribute__((noinline)) void run_selftest(void)
     }
     res.pool_cap = (uint32_t)bax_mem_capacity();
 
-    /* 1-3: PASS song. */
-    stage = pass_once(&res.canon_len, &res.canon_fnv, &res.blob_fnv, &res.hw_first);
+    /* 1-3: PASS song (grassland_dash). */
+    stage = pass_once(selftest_pass_text, sizeof(selftest_pass_text),
+                      SELFTEST_PASS_EVENTS, SELFTEST_PASS_FRAMES, SELFTEST_PASS_SCALE,
+                      &res.canon_len, &res.canon_fnv, &res.blob_fnv, &res.hw_first);
     res.parse_ok = stage >= 1;
     res.write_ok = stage >= 2 && res.canon_len == SELFTEST_PASS_CANON_LEN &&
                    res.canon_fnv == SELFTEST_PASS_CANON_FNV;
     res.compile_ok = stage == 3 && res.blob_fnv == SELFTEST_PASS_BLOB_FNV && pool_empty();
 
-    /* 4: a song that cannot fit must be refused cleanly. */
-    {
+    /* 4: the largest tracked fixture must fit the production pool (feature 010). */
+    stage = pass_once(selftest_large_text, sizeof(selftest_large_text),
+                      SELFTEST_LARGE_EVENTS, SELFTEST_LARGE_FRAMES, SELFTEST_LARGE_SCALE,
+                      &large_len, &res.large_canon_fnv, &res.large_blob_fnv, &res.hw_large);
+    res.large_ok = stage == 3 && large_len == SELFTEST_LARGE_CANON_LEN &&
+                   res.large_canon_fnv == SELFTEST_LARGE_CANON_FNV &&
+                   res.large_blob_fnv == SELFTEST_LARGE_BLOB_FNV && pool_empty();
+
+    /* 5: a song that cannot fit must be refused cleanly — run the PASS song in
+     * the undersized pool, then return to the production pool for the repeat. */
+    if (bax_mem_use_pool(g_pool_small, sizeof(g_pool_small))) {
         bax_song_t song;
         bax_error_t err;
-        bool ok = bax_song_parse((const char *)selftest_refuse_text, sizeof(selftest_refuse_text),
+        bool ok = bax_song_parse((const char *)selftest_pass_text, sizeof(selftest_pass_text),
                                  &song, &err);
         if (ok)
             bax_song_free(&song);
         res.refuse_ok = !ok && err.code == BAX_ERR_OUT_OF_MEMORY && pool_empty();
+        if (!bax_mem_use_pool(g_pool, sizeof(g_pool))) {
+            feed_in_isr = 0;
+            return;
+        }
     }
 
-    /* 5: the pool is reusable and the engine is deterministic. */
-    stage = pass_once(&canon_len2, &canon_fnv2, &blob_fnv2, &hw2);
+    /* 6: extended SRAM reads back (feature 010). */
+    res.ram_ok = ram_stress_ok();
+
+    /* 7: the pool is reusable and the engine is deterministic. */
+    stage = pass_once(selftest_pass_text, sizeof(selftest_pass_text),
+                      SELFTEST_PASS_EVENTS, SELFTEST_PASS_FRAMES, SELFTEST_PASS_SCALE,
+                      &canon_len2, &canon_fnv2, &blob_fnv2, &hw2);
     res.hw_repeat = hw2;
     res.repeat_ok = stage == 3 && canon_len2 == res.canon_len && canon_fnv2 == res.canon_fnv &&
                     blob_fnv2 == res.blob_fnv && hw2 == res.hw_first && pool_empty();
@@ -403,7 +459,8 @@ static __attribute__((noinline)) void run_selftest(void)
 
 static int selftest_passed(void)
 {
-    return res.parse_ok && res.write_ok && res.compile_ok && res.refuse_ok && res.repeat_ok;
+    return res.parse_ok && res.write_ok && res.compile_ok && res.large_ok && res.refuse_ok &&
+           res.ram_ok && res.repeat_ok;
 }
 
 /* ---- screen ---- */
@@ -419,7 +476,7 @@ static void draw_title(void)
 {
     lcd_rect(0, 0, 240, 18, BLU);
     lcd_text(8, 4, "BEAT", WHT, BLU);
-    lcd_text(160, 4, "009", YEL, BLU);
+    lcd_text(160, 4, "010", YEL, BLU);
 }
 
 static void draw_running(void)
@@ -436,25 +493,24 @@ static void draw_result(void)
     int pass = selftest_passed();
     lcd_rect(0, 22, 240, 182, BLK);
     draw_row(28, "PARSE", res.parse_ok);
-    draw_row(46, "WRITE", res.write_ok);
-    draw_row(64, "COMPILE", res.compile_ok);
-    draw_row(82, "REFUSE", res.refuse_ok);
-    draw_row(100, "REPEAT", res.repeat_ok);
+    draw_row(44, "WRITE", res.write_ok);
+    draw_row(60, "COMPILE", res.compile_ok);
+    draw_row(76, "LARGE", res.large_ok);
+    draw_row(92, "REFUSE", res.refuse_ok);
+    draw_row(108, "RAM", res.ram_ok);
+    draw_row(124, "REPEAT", res.repeat_ok);
 
-    lcd_text(8, 124, "POOL", CYN, BLK);
-    lcd_number(68, 124, res.hw_first, WHT, BLK);
-    lcd_text(150, 124, "OF", CYN, BLK);
-    lcd_number(180, 124, res.pool_cap, WHT, BLK);
+    /* Peak pool high-water (largest fixture) and user-stack depth: the numbers
+     * docs/hardware/checklist-010.md records. */
+    lcd_text(8, 148, "POOL", CYN, BLK);
+    lcd_number(68, 148, res.hw_large, WHT, BLK);
+    lcd_text(150, 148, "OF", CYN, BLK);
+    lcd_number(180, 148, res.pool_cap, WHT, BLK);
 
-    lcd_text(8, 142, "STACK", CYN, BLK);
-    lcd_number(68, 142, res.stack_depth, WHT, BLK);
-    lcd_text(150, 142, "OF", CYN, BLK);
-    lcd_number(180, 142, res.stack_total, WHT, BLK);
-
-    lcd_text(8, 160, "CANON", CYN, BLK);
-    lcd_hex32(68, 160, res.canon_fnv, res.write_ok ? GRN : RED, BLK);
-    lcd_text(8, 178, "BLOB", CYN, BLK);
-    lcd_hex32(68, 178, res.blob_fnv, res.compile_ok ? GRN : RED, BLK);
+    lcd_text(8, 166, "STACK", CYN, BLK);
+    lcd_number(68, 166, res.stack_depth, WHT, BLK);
+    lcd_text(150, 166, "OF", CYN, BLK);
+    lcd_number(180, 166, res.stack_total, WHT, BLK);
 
     lcd_rect(0, 204, 240, 32, pass ? GRN : RED);
     lcd_text(100, 214, pass ? "PASS" : "FAIL", BLK, pass ? GRN : RED);

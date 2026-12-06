@@ -75,10 +75,10 @@ extern void isr_alnk0(void);
 #define AUDIO_HALVES 2u
 #define DEVICE_RATE 44118u
 
-/* Pool for the engine allocator (song model + compiled blob). Set by build.sh from the
- * RAM left after the image's own state; see firmware/README.md. */
+/* Production engine pool (feature 010): 224 KB fits grassland_dash (and the
+ * largest tracked fixture) within the 432 KB RAM region extended by app.ld. */
 #ifndef BAX_POOL_BYTES
-#define BAX_POOL_BYTES (68u * 1024u)
+#define BAX_POOL_BYTES (224u * 1024u)
 #endif
 static uint8_t g_pool[BAX_POOL_BYTES] __attribute__((aligned(8)));
 

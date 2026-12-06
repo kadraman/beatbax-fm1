@@ -7,7 +7,11 @@ MEMORY
 {
     XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8DFBC
     RAMTEXT (rwx): ORIGIN = 0x01C00000, LENGTH = 0x6000
-    RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 96K
+    /* Feature 010: extend the linker RAM region from 96 KB into the previously
+     * unvalidated on-chip SRAM span, up to the user-stack guard at 0x01C74000.
+     * This span (0x01C20000..0x01C74000) is hardware-validated by checklist-010
+     * before it ships. */
+    RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 432K
     NOINIT (rw)  : ORIGIN = 0x01C7C000, LENGTH = 0x3D50
 }
 SECTIONS
