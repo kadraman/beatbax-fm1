@@ -1,6 +1,6 @@
 # Spec status index
 
-Next available feature number: **012**
+Next available feature number: **013**
 
 ## In flight (`specs/features/`)
 
@@ -9,6 +9,7 @@ Next available feature number: **012**
 | 006 | [store-usb-transfer](features/006-store-usb-transfer/) | draft | firmware | [#6](https://github.com/kadraman/beatbax-fm1/issues/6) | Flash store + host USB transfer of `.bax` |
 | 007 | [live-play-record](features/007-live-play-record/) | draft | firmware | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) | Keys, USB MIDI, REC into patterns |
 | 011 | [model-record-slimming](features/011-model-record-slimming/) | draft | song-model | [#24](https://github.com/kadraman/beatbax-fm1/issues/24) | Slim the song-model name/raw buffers (pointerize/interning) without changing output |
+| 012 | [shared-visual-vocabulary](features/012-shared-visual-vocabulary/) | specified | ui | [#26](https://github.com/kadraman/beatbax-fm1/issues/26) | Adopt BeatBax 117 shared vocabulary: Song → Sequence → Pattern → Instrument → Mix, section/form Song screen |
 
 ## Complete (`specs/complete/`)
 
