@@ -2,7 +2,7 @@
 title: "Shared visual composition vocabulary"
 id: 12
 slug: "shared-visual-vocabulary"
-status: specified
+status: in-progress
 authors: ["kadraman"]
 created: "2026-12-07"
 updated: "2026-12-07"

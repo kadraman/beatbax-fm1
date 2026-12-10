@@ -9,9 +9,9 @@ The FM-1 panel is too small for comfortable `.bax` source editing. The product U
 
   | Screen | Role |
   |--------|------|
-  | Song | Tempo, chip, four lanes, playhead |
-  | Pattern | One channel; step cells for notes/effects |
+  | Song | Section/form builder (form + section role lanes) |
   | Sequence | Sequence tiles |
+  | Pattern | One channel; step cells for notes/effects |
   | Instrument | Duty, envelope graph, wave drawing, noise params |
   | Mix | Channel levels / mute-solo as specified in 005 |
   | Envelope | Envelope graph; wave drawing (ENV) |
@@ -20,11 +20,12 @@ The FM-1 panel is too small for comfortable `.bax` source editing. The product U
   | Effects | Named-effect picker (FX) |
   | Settings | Tempo, steps/bar, scale root and mode (GLO) |
 
-- **SEQ** cycles the composer screens: Song → Pattern → Sequence → Instrument → Mix → Song.
+- **SEQ** cycles the composer screens: Song → Sequence → Pattern → Instrument → Mix → Song.
 - **HOME** backs out one level. **Hold HOME** shows that screen’s help / control card.
 - **K1–K4** always bind to **four labeled on-screen parameters** on the current page.
 - **Note keys** audition the selected instrument; on Pattern they enter notes (feature 005 / 007 detail).
 - **OCT- / OCT+** set entry / audition octave.
+- The **title bar** of every screen carries, left to right: the page name, the `EDIT` chip while the modifier is held, the octave shift as `OCT±n` (one letter can be misread as a digit — spell it), and the transport as a drawn icon (play triangle or stop square) followed by the word `PLAY` or `STOP`. Words on the bar are spelled out, not abbreviated to fit.
 - **EDIT** is the modifier key for secondary actions defined per screen.
 - **PLAY** starts/stops transport. **REC** arms record (behavior fully specified in 007; button may be labeled earlier).
 - **SAVE** is labeled on the panel; persistence behavior is specified in 006.
@@ -46,4 +47,5 @@ Before the composer exists, a single diagnostic screen that paints and reflects 
 
 ## References
 
+- BeatBax shared visual vocabulary: `specs/global/ui-vocabulary.md` (owned by BeatBax feature 117; cited by URL, not vendored)
 - Product patterns (not code): Sidou multi-screen tracker, OPN-1 knob pages, Chipbox dirty-draw discipline.
