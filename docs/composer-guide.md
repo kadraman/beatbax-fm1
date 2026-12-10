@@ -76,7 +76,7 @@ The same chips are repeated as a legend under the grid. The selected step is box
 
 **Sequence** = one channel's order list (`channel N => inst X seq Y`): a list of pattern tiles, each optionally transposed (`:oct(n)`). `SEL` appends the *next* pattern after the cursor; `EDIT`+`SEL` removes a tile; the SELECT knob moves the cursor. K3 **BIND SEQ** re-binds the channel to a different sequence (advanced — normally leave it alone).
 
-**Song screen** (feature 012): on a **classic** song (channels → seq), shows a notice and the lane overview. `SEL` converts to **structured** (sections + form + channel auto), where the Song screen shows the form (section tiles) and the selected section's four role lanes (mel/harm/bass/perc). K1 cycles sections, K2 picks a role, K3 selects a pattern tile, K4 picks that role's **channel instrument** (the `channel auto form … inst=a|b|c|d` list). `SEL` opens the selected pattern in the Pattern screen.
+**Song screen** (feature 012): on a **classic** song (channels → seq), shows a notice and the lane overview. `SEL` converts to **structured** (sections + form + channel auto), where the Song screen shows the form (section tiles) and the selected section's four role lanes (mel/harm/bass/perc). K1 cycles sections, K2 picks a role, K3 selects a pattern tile and then cycles *that tile's* pattern (the selection never moves while you edit it), `EDIT`+`K3` adds a tile, K4 picks that role's **channel instrument** (the `channel auto form … inst=a|b|c|d` list). `SEL` opens the selected pattern in the Pattern screen.
 
 ## Detail pages (jump buttons)
 

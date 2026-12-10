@@ -57,7 +57,7 @@ Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = 
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
-| EDIT | UNUSED HERE (unused here) |
+| EDIT | ADD TILE (+K3) |
 | PLAY | PLAY / STOP |
 | REC | REC (NOT YET: 007) |
 | SAVE | SAVE (NOT YET: 006) |

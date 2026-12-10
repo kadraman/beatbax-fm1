@@ -95,10 +95,17 @@ static void add_dirty(canvas_t *c, int x, int y, int w, int h) {
         canvas_rect_t *d = &c->dirty[i];
         int d_x1 = d->x + d->w, d_y1 = d->y + d->h;
         if (x0 <= d_x1 && x1 >= d->x && y0 <= d_y1 && y1 >= d->y) {
-            if (x0 < d->x) d->x = x0;
-            if (y0 < d->y) d->y = y0;
-            if (x1 > d_x1) d->w = x1 - d->x;
-            if (y1 > d_y1) d->h = y1 - d->y;
+            /* Merge into the union of both rectangles. Moving the origin must
+               not shrink the far edge: recompute the size from the merged
+               edges, or dirty pixels would be dropped. */
+            int nx0 = x0 < d->x ? x0 : d->x;
+            int ny0 = y0 < d->y ? y0 : d->y;
+            int nx1 = x1 > d_x1 ? x1 : d_x1;
+            int ny1 = y1 > d_y1 ? y1 : d_y1;
+            d->x = (int16_t)nx0;
+            d->y = (int16_t)ny0;
+            d->w = (int16_t)(nx1 - nx0);
+            d->h = (int16_t)(ny1 - ny0);
             return;
         }
     }

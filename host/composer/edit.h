@@ -70,6 +70,7 @@ typedef enum {
     EDIT_NO_SECTION,     /* song has no sections */
     EDIT_NAME_SHAPE,     /* a name must be A-Z, 0-9 or _ and not start with a digit */
     EDIT_NAME_TAKEN,     /* another entity already uses that name */
+    EDIT_SECTION_USED,   /* a form still lists the section, so it cannot be removed */
     EDIT_STATUS_COUNT
 } edit_status_t;
 

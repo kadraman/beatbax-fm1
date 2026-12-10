@@ -1003,6 +1003,16 @@ static void test_edit_sections_forms(void) {
     bax_mem_use_libc();
 }
 
+/* The named role part of a section (parts resolve by role name). */
+static bax_section_part_t *test_role_part(bax_song_t *s, const char *sec_name, const char *role) {
+    for (size_t k = 0; k < s->section_count; k++) {
+        if (strcmp(s->sections[k].name, sec_name) != 0) continue;
+        for (size_t i = 0; i < s->sections[k].part_count; i++)
+            if (strcmp(s->sections[k].parts[i].part_name, role) == 0) return &s->sections[k].parts[i];
+    }
+    return NULL;
+}
+
 static void test_mix(void) {
     mix_state_t m;
     mix_reset(&m);
@@ -1040,6 +1050,84 @@ static void press(composer_t *c, ctl_button_t b) {
 
 static void turn(composer_t *c, ctl_encoder_t e, int d) {
     composer_encoder(c, e, d);
+}
+
+/* Builder edges: K3 selects and cycles instead of appending, removing a
+ * section a form still plays is refused, and changing the active form keeps the
+ * auto-form instrument assignments. */
+static void test_builder_edges(void) {
+    bax_song_t s;
+    CHECK(parse_text("chip gameboy\nbpm 120\n"
+                     "inst lead type=pulse1 duty=50\n"
+                     "inst arp type=pulse2 duty=25\n"
+                     "pat mel_a = C4 . E4 .\npat mel_b = D4 . F4 .\n"
+                     "pat harm_a = E4 . . .\n"
+                     "section intro use mel_a harm_a . .\n"
+                     "section verse use mel_a harm_a . .\n"
+                     "form main = intro verse\n"
+                     "channel auto form main inst=lead|arp|lead|arp\n", &s));
+    composer_t c;
+    composer_init(&c, &s);
+    g_now += 100;
+    if (composer_page(&c) != PG_SONG || s.section_count != 2) {
+        CHECK(0);
+        bax_song_free(&s);
+        return;
+    }
+
+    /* One tile in the mel lane: the first turn only selects it, then turns
+     * cycle that tile's pattern. No tile is appended and sec_pat stays valid. */
+    {
+        bax_section_part_t *mel = test_role_part(&s, "intro", "mel");
+        CHECK(mel && mel->pattern_count == 1);
+        if (mel) {
+            turn(&c, ENC_K3, 1); /* select the only tile */
+            CHECK(c.sec_pat == 0);
+            CHECK(mel->pattern_count == 1); /* selecting does not edit */
+            CHECK(strcmp(mel->patterns[0], "mel_a") == 0);
+            turn(&c, ENC_K3, 1); /* mel_a -> mel_b */
+            CHECK(c.sec_pat == 0 && mel->pattern_count == 1);
+            CHECK(strcmp(mel->patterns[0], "mel_b") == 0);
+            turn(&c, ENC_K3, -1); /* back to mel_a */
+            CHECK(c.sec_pat == 0 && mel->pattern_count == 1);
+            CHECK(strcmp(mel->patterns[0], "mel_a") == 0);
+            /* A counterclockwise turn with nothing selected picks the last
+               tile rather than dropping the index to -1. */
+            c.sec_pat = -1;
+            turn(&c, ENC_K3, -1);
+            CHECK(c.sec_pat == 0);
+            /* EDIT+K3 is the explicit append. */
+            composer_button(&c, BTN_EDIT, 1, 0);
+            turn(&c, ENC_K3, 1);
+            composer_button(&c, BTN_EDIT, 0, 0);
+            CHECK(mel->pattern_count == 2);
+            CHECK(c.sec_pat == 1);
+        }
+    }
+
+    /* A section a form still lists cannot be removed, and the refusal leaves
+     * the song untouched. */
+    {
+        size_t before = s.section_count;
+        CHECK_ST(edit_section_remove(&s, 0), EDIT_SECTION_USED);
+        CHECK(s.section_count == before);
+        CHECK(s.forms[0].section_count == 2);
+    }
+
+    /* Switching the active form keeps the instrument assignments (the song is
+     * already sectional, so this is not the initial conversion). */
+    {
+        size_t f2 = 0;
+        CHECK_ST(edit_auto_form_set_inst(&s, 0, "arp"), EDIT_OK);
+        CHECK(edit_auto_form_inst_index(&s, 0) == 1);
+        CHECK_ST(edit_form_new(&s, &f2), EDIT_OK);
+        CHECK_ST(edit_form_insert(&s, f2, 0, 0), EDIT_OK);
+        CHECK_ST(edit_auto_form_set(&s, f2), EDIT_OK);
+        CHECK(edit_auto_form_inst_index(&s, 0) == 1); /* still "arp", not reset to "lead" */
+        CHECK(strcmp(s.auto_form_name, s.forms[f2].name) == 0);
+    }
+
+    bax_song_free(&s);
 }
 
 static void key(composer_t *c, int k) {
@@ -2302,6 +2390,8 @@ int main(int argc, char **argv) {
     test_edit_effects();
     test_edit_patterns();
     test_edit_sequences();
+    test_edit_sections_forms();
+    test_builder_edges();
     test_mix();
     test_solo_song();
     test_controller();

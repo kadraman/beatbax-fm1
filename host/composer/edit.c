@@ -49,6 +49,7 @@ static const char *const k_status_text[EDIT_STATUS_COUNT] = {
     "SONG HAS NO SECTIONS",          /* EDIT_NO_SECTION */
     "NAME: A-Z 0-9 _ ONLY",          /* EDIT_NAME_SHAPE */
     "NAME ALREADY IN USE",           /* EDIT_NAME_TAKEN */
+    "SECTION STILL IN A FORM",       /* EDIT_SECTION_USED */
 };
 
 const char *edit_status_text(edit_status_t status) {
@@ -1001,26 +1002,23 @@ static bool pattern_name_ok(const char *name) {
     return true;
 }
 
-/* Replace a heap-allocated name slot, keeping the old string valid on OOM. */
-static bool name_replace(char **slot, const char *name) {
-    char *dup = bax_strdup(name);
-    if (!dup) return false;
-    if (*slot) bax_free(*slot);
-    *slot = dup;
-    return true;
+/* Does the channel reference `r` name `old_name` (bare, or with `:mods` /
+ * `*n`)? */
+static bool ref_names(const char *r, const char *old_name) {
+    size_t n = strlen(old_name);
+    if (strncmp(r, old_name, n) != 0) return false;
+    return r[n] == '\0' || r[n] == ':' || r[n] == '*';
 }
 
-/* Rewrite `<old>` (with its `:mods` / `*n` suffix) in a channel reference. */
-static bool ref_rename(char **slot, const char *old_name, const char *new_name) {
-    const char *r = *slot;
+/* A heap copy of reference `r` with `<old>` replaced by `<new>`, keeping the
+ * `:mods` / `*n` suffix. NULL only on allocation failure. */
+static char *ref_rebuilt(const char *r, const char *old_name, const char *new_name) {
     size_t n = strlen(old_name);
-    if (strncmp(r, old_name, n) != 0) return true;
-    if (r[n] != '\0' && r[n] != ':' && r[n] != '*') return true;
     char buf[BAX_MAX_STR_LEN];
     copy_str(buf, sizeof(buf), new_name);
     size_t len = strlen(buf);
     copy_str(buf + len, sizeof(buf) - len, r + n);
-    return name_replace(slot, buf);
+    return bax_strdup(buf);
 }
 
 /* Rename a pattern everywhere the model refers to it by name: sequences (which
@@ -1036,6 +1034,58 @@ edit_status_t edit_pattern_rename(bax_song_t *song, size_t pat_idx, const char *
     char old_name[BAX_MAX_NAME_LEN];
     copy_str(old_name, sizeof(old_name), pat->name);
 
+    /* Build every replacement string first, so a failed allocation leaves the
+     * pattern *and* every reference untouched: nothing is written until all of
+     * them exist. */
+    size_t need = 0;
+    for (size_t i = 0; i < song->section_count; i++) {
+        const bax_section_t *sec = &song->sections[i];
+        for (size_t p = 0; p < sec->part_count; p++)
+            for (size_t j = 0; j < sec->parts[p].pattern_count; j++)
+                if (strcmp(sec->parts[p].patterns[j], old_name) == 0) need++;
+    }
+    for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        const bax_channel_t *chan = &song->channels[ch];
+        if (!chan->ref_is_pat) continue;
+        for (size_t i = 0; i < chan->ref_count; i++)
+            if (ref_names(chan->ref_names[i], old_name)) need++;
+    }
+    char **fresh = NULL;
+    size_t made = 0;
+    if (need > 0) {
+        int ok = 1;
+        fresh = (char **)bax_malloc(need * sizeof(char *));
+        if (!fresh) return EDIT_NOMEM;
+        for (size_t i = 0; i < song->section_count && ok; i++) {
+            const bax_section_t *sec = &song->sections[i];
+            for (size_t p = 0; p < sec->part_count && ok; p++) {
+                for (size_t j = 0; j < sec->parts[p].pattern_count; j++) {
+                    if (strcmp(sec->parts[p].patterns[j], old_name) != 0) continue;
+                    char *dup = bax_strdup(name);
+                    if (!dup) { ok = 0; break; }
+                    fresh[made++] = dup;
+                }
+            }
+        }
+        for (int ch = 0; ch < BAX_MAX_CHANNELS && ok; ch++) {
+            const bax_channel_t *chan = &song->channels[ch];
+            if (!chan->ref_is_pat) continue;
+            for (size_t i = 0; i < chan->ref_count; i++) {
+                if (!ref_names(chan->ref_names[i], old_name)) continue;
+                char *dup = ref_rebuilt(chan->ref_names[i], old_name, name);
+                if (!dup) { ok = 0; break; }
+                fresh[made++] = dup;
+            }
+        }
+        if (!ok) {
+            for (size_t k = 0; k < made; k++) bax_free(fresh[k]);
+            bax_free(fresh);
+            return EDIT_NOMEM;
+        }
+    }
+
+    /* Commit: every string exists, so nothing below can fail. */
+    size_t k = 0;
     for (size_t i = 0; i < song->sequence_count; i++) {
         bax_sequence_t *sq = &song->sequences[i];
         for (size_t j = 0; j < sq->item_count; j++) {
@@ -1051,7 +1101,8 @@ edit_status_t edit_pattern_rename(bax_song_t *song, size_t pat_idx, const char *
             bax_section_part_t *part = &sec->parts[p];
             for (size_t j = 0; j < part->pattern_count; j++) {
                 if (strcmp(part->patterns[j], old_name) != 0) continue;
-                if (!name_replace(&part->patterns[j], name)) return EDIT_NOMEM;
+                bax_free(part->patterns[j]);
+                part->patterns[j] = fresh[k++];
             }
         }
     }
@@ -1059,9 +1110,12 @@ edit_status_t edit_pattern_rename(bax_song_t *song, size_t pat_idx, const char *
         bax_channel_t *chan = &song->channels[ch];
         if (!chan->ref_is_pat) continue;
         for (size_t i = 0; i < chan->ref_count; i++) {
-            if (!ref_rename(&chan->ref_names[i], old_name, name)) return EDIT_NOMEM;
+            if (!ref_names(chan->ref_names[i], old_name)) continue;
+            bax_free(chan->ref_names[i]);
+            chan->ref_names[i] = fresh[k++];
         }
     }
+    if (fresh) bax_free(fresh);
     copy_str(pat->name, sizeof(pat->name), name);
     return EDIT_OK;
 }
@@ -1380,6 +1434,15 @@ edit_status_t edit_section_new(bax_song_t *song, size_t *idx_out) {
 
 edit_status_t edit_section_remove(bax_song_t *song, size_t sec) {
     if (sec >= song->section_count) return EDIT_NOT_FOUND;
+    /* Forms list sections by name, so removing a section a form still plays
+       would leave an unresolved reference that breaks compilation. Refuse
+       instead, leaving the song untouched. */
+    for (size_t f = 0; f < song->form_count; f++) {
+        for (size_t i = 0; i < song->forms[f].section_count; i++) {
+            if (strcmp(song->forms[f].section_names[i], song->sections[sec].name) == 0)
+                return EDIT_SECTION_USED;
+        }
+    }
     for (size_t p = 0; p < song->sections[sec].part_count; p++) {
         bax_section_part_t *part = &song->sections[sec].parts[p];
         for (size_t i = 0; i < part->pattern_count; i++) bax_free(part->patterns[i]);
@@ -1405,13 +1468,16 @@ static edit_status_t part_insert(bax_section_t *sec, int role, size_t pos,
         part->patterns = n;
         part->pattern_capacity = cap;
     }
-    for (size_t i = part->pattern_count; i > pos; i--)
-        part->patterns[i] = part->patterns[i - 1];
+    /* Allocate the copied name before shifting the entries, so a failed
+       allocation leaves the part exactly as it was (no duplicated pointer
+       inside the counted range, nothing pushed past it). */
     const char *pn = song->patterns[pat].name;
     size_t pnlen = strlen(pn);
     char *copy = (char *)bax_malloc(pnlen + 1);
     if (!copy) return EDIT_NOMEM;
     memcpy(copy, pn, pnlen + 1);
+    for (size_t i = part->pattern_count; i > pos; i--)
+        part->patterns[i] = part->patterns[i - 1];
     part->patterns[pos] = copy;
     part->pattern_count++;
     return EDIT_OK;
@@ -1477,13 +1543,16 @@ edit_status_t edit_form_insert(bax_song_t *song, size_t form, size_t pos, size_t
         f->section_names = n;
         f->section_capacity = cap;
     }
-    for (size_t i = f->section_count; i > pos; i--)
-        f->section_names[i] = f->section_names[i - 1];
+    /* Allocate the copied name before shifting the entries: a failed
+       allocation then leaves the form untouched instead of duplicating a
+       pointer inside the counted range. */
     const char *sn = song->sections[sec].name;
     size_t snlen = strlen(sn);
     char *copy = (char *)bax_malloc(snlen + 1);
     if (!copy) return EDIT_NOMEM;
     memcpy(copy, sn, snlen + 1);
+    for (size_t i = f->section_count; i > pos; i--)
+        f->section_names[i] = f->section_names[i - 1];
     f->section_names[pos] = copy;
     f->section_count++;
     return EDIT_OK;
@@ -1519,8 +1588,15 @@ edit_status_t edit_form_move(bax_song_t *song, size_t form, size_t from, size_t 
 
 edit_status_t edit_auto_form_set(bax_song_t *song, size_t form_idx) {
     if (form_idx >= song->form_count) return EDIT_NOT_FOUND;
+    /* The instrument list is derived from the classic channels only during the
+     * initial conversion to a sectional song. Switching to another form later
+     * must keep the assignments the user has made since then (the channel
+     * defaults are empty by now, so rebuilding would replace them with "lead"
+     * and lose every assignment). */
+    int conversion = !song->channel_auto_form;
     song->channel_auto_form = true;
     copy_str(song->auto_form_name, sizeof(song->auto_form_name), song->forms[form_idx].name);
+    if (!conversion) return EDIT_OK;
     char buf[BAX_MAX_STR_LEN];
     size_t o = 0;
     for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
@@ -1535,10 +1611,13 @@ edit_status_t edit_auto_form_set(bax_song_t *song, size_t form_idx) {
     }
     buf[o] = '\0';
     copy_str(song->auto_form_inst, sizeof(song->auto_form_inst), buf);
-    /* Clear per-channel inst/refs since channel auto form replaces them. */
+    /* Clear per-channel inst/refs since channel auto form replaces them. The
+       reference strings are owned copies, so free them rather than just
+       dropping the count (otherwise the conversion leaks them). */
     for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
         bax_channel_t *c = &song->channels[ch];
         c->default_inst[0] = '\0';
+        for (size_t i = 0; i < c->ref_count; i++) bax_free(c->ref_names[i]);
         c->ref_count = 0;
         c->ref_is_pat = false;
     }

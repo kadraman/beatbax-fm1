@@ -503,11 +503,13 @@ static void draw_song(const composer_t *c, grid_t *g) {
                 const char *sn = f->section_names[c->sec_cursor];
                 const bax_section_t *sec = bax_song_find_section(s, sn);
                 if (sec) {
-                    size_t sec_idx = (size_t)(sec - s->sections);
-                    int pc = edit_section_role_pattern_count(s, sec_idx, r);
+                    /* Parts are resolved by role name: a parsed section can
+                       list them in another order, or hold fewer than four. */
+                    const bax_section_part_t *part = cv_role_part(sec, r);
+                    int pc = part ? (int)part->pattern_count : 0;
                     int tile_col = 6;
                     for (int p = 0; p < pc && tile_col < GRID_COLS; p++) {
-                        const char *pn = sec->parts[r].patterns[p];
+                        const char *pn = part->patterns[p];
                         uint8_t pa = (r == c->role_cursor && p == c->sec_pat) ? A_CURSOR : A_VALUE;
                         size_t pnlen = strlen(pn);
                         char tile[12];
@@ -1042,10 +1044,10 @@ static void cv_song_knob_value(const composer_t *c, int k, char *buf, int cap) {
             const bax_section_t *sec = (f && c->sec_cursor >= 0)
                 ? bax_song_find_section(s, f->section_names[c->sec_cursor]) : NULL;
             if (sec) {
-                size_t si = (size_t)(sec - s->sections);
-                int pc = edit_section_role_pattern_count(s, si, c->role_cursor);
-                if (c->sec_pat >= 0 && c->sec_pat < pc)
-                    bax_snprintf(buf, (size_t)cap, "%s", sec->parts[c->role_cursor].patterns[c->sec_pat]);
+                const bax_section_part_t *part = cv_role_part(sec, c->role_cursor);
+                int pc = part ? (int)part->pattern_count : 0;
+                if (part && c->sec_pat >= 0 && c->sec_pat < pc)
+                    bax_snprintf(buf, (size_t)cap, "%s", part->patterns[c->sec_pat]);
                 else
                     bax_snprintf(buf, (size_t)cap, "(%d)", pc);
             } else {
@@ -1190,7 +1192,7 @@ static void cv_song(canvas_t *cv, const composer_t *c) {
     {
         const bax_form_t *f = &s->forms[c->form_cursor];
         char buf[24];
-        int ntiles, max_vis, vis, slots, tile_w, tile_y, tile_h, tx, i;
+        int ntiles, max_vis, vis, slots, tile_w, tile_y, tile_h, tx, i, first;
         int lane_y, lane_h, r;
 
         bax_snprintf(buf, sizeof(buf), "FORM %s", f->name);
@@ -1201,6 +1203,12 @@ static void cv_song(canvas_t *cv, const composer_t *c) {
         ntiles = (int)f->section_count;
         max_vis = 5;
         vis = ntiles < max_vis ? ntiles : max_vis;
+        /* Scroll the strip so the selected section stays visible once there are
+           more sections than slots. */
+        first = 0;
+        if (ntiles > vis && c->sec_cursor >= vis) first = c->sec_cursor - vis + 1;
+        if (first > ntiles - vis) first = ntiles - vis;
+        if (first < 0) first = 0;
         slots = vis + 1; /* + the trailing "+" tile */
         tile_w = (CANVAS_W - 8) / (slots > 0 ? slots : 1) - 3;
         if (tile_w > 66) tile_w = 66;
@@ -1208,7 +1216,7 @@ static void cv_song(canvas_t *cv, const composer_t *c) {
         tile_y = CV_BODY_Y + 16;
         tile_h = 22;
         tx = 4;
-        for (i = 0; i < vis; i++) {
+        for (i = first; i < first + vis && i < ntiles; i++) {
             int sel = i == c->sec_cursor;
             uint16_t bg = sel ? cvcol(C_CH1) : cvcol(C_GREY);
             canvas_round_rect(cv, tx, tile_y, tile_w, tile_h, 4, bg);
@@ -1239,10 +1247,17 @@ static void cv_song(canvas_t *cv, const composer_t *c) {
                 const bax_section_t *sec = NULL;
                 if (c->sec_cursor >= 0) sec = bax_song_find_section(s, f->section_names[c->sec_cursor]);
                 if (sec) {
-                    size_t sec_idx = (size_t)(sec - s->sections);
-                    int pc = edit_section_role_pattern_count(s, sec_idx, r);
-                    for (p = 0; p < pc && p < 3 && bx + slot_w <= CANVAS_W; p++) {
-                        const char *pn = sec->parts[r].patterns[p];
+                    /* Resolved by role name (parts can be sparse or reordered),
+                       and the three slots scroll so the selected tile stays
+                       visible. */
+                    const bax_section_part_t *part = cv_role_part(sec, r);
+                    int pc = part ? (int)part->pattern_count : 0;
+                    int first_p = 0;
+                    if (r == c->role_cursor && pc > 3 && c->sec_pat >= 3)
+                        first_p = c->sec_pat - 2;
+                    int slot = 0;
+                    for (p = first_p; p < pc && slot < 3 && bx + slot_w <= CANVAS_W; p++, slot++) {
+                        const char *pn = part->patterns[p];
                         int sel_p = (r == c->role_cursor && p == c->sec_pat);
                         uint16_t bg = sel_p ? cvcol(C_CH3) : cvcol(C_GREY);
                         canvas_round_rect(cv, bx, y, slot_w, 18, 2, bg);
@@ -1303,9 +1318,12 @@ static void cv_sequence(canvas_t *cv, const composer_t *c) {
         if (structured) {
             const bax_section_part_t *part = cv_role_part(sec, ch);
             int pc = part ? (int)part->pattern_count : 0;
-            int bx = 32, slot_w = (CANVAS_W - 34) / 3 - 2, p;
+            int bx = 32, slot_w = (CANVAS_W - 34) / 3 - 2, p, slot = 0;
+            int first_p = 0;
             if (slot_w < 40) slot_w = 40;
-            for (p = 0; p < pc && p < 3 && bx + slot_w <= CANVAS_W; p++) {
+            /* Three slots: scroll so the selected tile stays visible. */
+            if (ch == c->channel && pc > 3 && (int)c->tile >= 3) first_p = (int)c->tile - 2;
+            for (p = first_p; p < pc && slot < 3 && bx + slot_w <= CANVAS_W; p++, slot++) {
                 int sel_t = (ch == c->channel && p == (int)c->tile);
                 uint16_t bg = sel_t ? cvcol(C_CH3) : cvcol(C_GREY);
                 canvas_round_rect(cv, bx, y, slot_w, 18, 2, bg);
@@ -1321,8 +1339,11 @@ static void cv_sequence(canvas_t *cv, const composer_t *c) {
             const bax_sequence_t *sq = sequence_of(c, ch, &st);
             if (sq) {
                 int bx = 32;
-                size_t i;
-                for (i = 0; i < sq->item_count && bx + 52 < CANVAS_W; i++) {
+                size_t i, first_i = 0;
+                /* Scroll the visible tiles so the selected one stays in view. */
+                if (ch == c->channel && sq->item_count > 3 && (int)c->tile >= 3)
+                    first_i = (size_t)((int)c->tile - 2);
+                for (i = first_i; i < sq->item_count && bx + 52 < CANVAS_W; i++) {
                     const char *pn = sq->items[i].pattern_name;
                     int sel_t = (ch == c->channel && (int)i == c->tile);
                     uint16_t bg = sel_t ? cvcol(C_CH3) : cvcol(C_GREY);
@@ -1699,7 +1720,7 @@ static void cv_help(canvas_t *cv, const composer_t *c) {
                 canvas_text_small(cv, 4, hy + 10, "PLAY: THIS PATTERN", cvcol(C_WHITE));
                 canvas_text_small(cv, 4, hy + 20, "K3 PAST LAST: NEW PATTERN", cvcol(C_WHITE));
                 return;
-            case PG_SONG:     hint = "K1 PAST LAST: NEW SECTION"; break;
+            case PG_SONG:     hint = "K1 PAST LAST: NEW SECTION  EDIT+K3: ADD TILE"; break;
             case PG_SEQUENCE: hint = "SELECT: ADD TILE"; break;
             default: break;
         }

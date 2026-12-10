@@ -313,6 +313,69 @@ int main(int argc, char **argv) {
         composer_set_playing(&c, 0);
     }
 
+    /* Dirty-rect merging keeps the union of both rectangles: moving an origin
+       left or up must grow the rect, not shrink its far edge. */
+    {
+        canvas_t cv;
+        const canvas_rect_t *r;
+        canvas_init(&cv, g_pixels, 0);
+        canvas_fill_rect(&cv, 10, 10, 10, 10, canvas_palette[C_WHITE]);
+        canvas_fill_rect(&cv, 5, 10, 10, 10, canvas_palette[C_WHITE]); /* leftward only */
+        r = canvas_dirty_rect(&cv, 0);
+        check(canvas_dirty_count(&cv) == 1, "leftward merge: one rect");
+        check(r && r->x == 5 && r->y == 10 && r->w == 15 && r->h == 10,
+              "leftward merge covers both rects (5,10,15,10)");
+        canvas_init(&cv, g_pixels, 0);
+        canvas_fill_rect(&cv, 10, 10, 10, 10, canvas_palette[C_WHITE]);
+        canvas_fill_rect(&cv, 10, 5, 10, 10, canvas_palette[C_WHITE]); /* upward only */
+        r = canvas_dirty_rect(&cv, 0);
+        check(r && r->x == 10 && r->y == 5 && r->w == 10 && r->h == 15,
+              "upward merge covers both rects (10,5,10,15)");
+    }
+
+    /* A long form scrolls the section strip and the pattern lanes so the
+       selection stays visible instead of disappearing past the last slot. */
+    {
+        bax_song_t big;
+        bax_song_init(&big);
+        if (edit_new_song(&big) == EDIT_OK && edit_song_make_sectional(&big) == EDIT_OK &&
+            big.form_count > 0) {
+            size_t f = 0;
+            int k;
+            for (k = 1; k < 5; k++) {          /* five tiles in the mel lane */
+                size_t pi = 0;
+                int pc = edit_section_role_pattern_count(&big, 0, 0);
+                if (edit_pattern_new(&big, &pi) != EDIT_OK) break;
+                if (edit_section_insert_pattern(&big, 0, 0, (size_t)pc, pi) != EDIT_OK) break;
+            }
+            for (k = 0; k < 6; k++) {          /* seven sections in the form */
+                size_t ndx = 0;
+                if (edit_section_new(&big, &ndx) != EDIT_OK) break;
+                if (edit_form_insert(&big, f, big.forms[f].section_count, ndx) != EDIT_OK) break;
+            }
+            if (big.section_count >= 7 && edit_section_role_pattern_count(&big, 0, 0) >= 5) {
+                composer_t cb;
+                composer_init(&cb, &big);
+                cb.form_cursor = 0;
+                cb.sec_cursor = (int16_t)(big.forms[f].section_count - 1);
+                cb.role_cursor = 0;
+                cb.sec_pat = (int16_t)(edit_section_role_pattern_count(&big, 0, 0) - 1);
+                render_only(&cb);
+                /* The selected section tile paints its CH1 background in the
+                   strip band, and the selected pattern slot its CH3 background
+                   in the mel lane (x >= 48 keeps the role chip out of it). */
+                check(has_colour(4, 36, CANVAS_W - 8, 22, C_CH1),
+                      "section strip scrolls to the selected section");
+                /* Back to the first section, whose mel lane holds the tiles. */
+                cb.sec_cursor = 0;
+                render_only(&cb);
+                check(has_colour(48, 66, CANVAS_W - 52, 18, C_CH3),
+                      "pattern lane scrolls to the selected pattern");
+            }
+            bax_song_free(&big);
+        }
+    }
+
     bax_song_free(&song);
     bax_song_free(&ss);
 
