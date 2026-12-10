@@ -80,7 +80,7 @@ else
         cc_pi32 $ENG_CFLAGS -I"$BSP/chip" -I"$BSP/boards/fm1" $RENDER_INC $COMPOSER_INC \
             -c "$HERE/ui/gfx.c" -o "$OUT/gfx.o"
         ENGINE_OBJS="$OUT/gfx.o"
-        for src in steps edit controls nav composer grid glyphs screens; do
+        for src in steps edit controls nav composer grid glyphs screens canvas solo; do
             o="$OUT/cmp_$src.o"
             cc_pi32 $ENG_CFLAGS $RENDER_INC $COMPOSER_INC -c "$ROOT/host/composer/$src.c" -o "$o"
             ENGINE_OBJS="$ENGINE_OBJS $o"

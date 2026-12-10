@@ -94,8 +94,8 @@ ctl_control_t ctl_help_control(int line) {
 /* K1-K4 labels. Voice-dependent ones are patched in ctl_knob_label(). */
 static const char *const k_knobs[PG_COUNT][4] = {
     /* PG_SONG       */ { "TEMPO", "STEPS/BAR", "CHANNEL", "INSTRUMENT" },
+    /* PG_SEQUENCE   */ { "PATTERN", "OCTAVE", "BIND SEQ", "CHANNEL" },
     /* PG_PATTERN    */ { "NOTE", "LENGTH", "PATTERN", "EFFECT" },
-    /* PG_CHAIN      */ { "PATTERN", "OCTAVE", "BIND SEQ", "CHANNEL" },
     /* PG_INSTRUMENT */ { "@PRIMARY", "VOLUME", "INSTRUMENT", "LENGTH" },
     /* PG_MIX        */ { "LEVEL", "MUTE", "SOLO", "CHANNEL" },
     /* PG_ENV        */ { "@ENV1", "@ENV2", "@ENV3", "INSTRUMENT" },
@@ -107,19 +107,19 @@ static const char *const k_knobs[PG_COUNT][4] = {
 
 /* NULL = the control has no meaning on that page. */
 static const char *const k_cursor[PG_COUNT] = {
-    "CHANNEL", "STEP", "TILE (EDIT: MOVE)", "INSTRUMENT", "CHANNEL",
+    "CHANNEL", "TILE (EDIT: MOVE)", "STEP", "INSTRUMENT", "CHANNEL",
     "WAVE SAMPLE (WAVE)", "EFFECT", "STEP", "EFFECT", NULL
 };
 static const char *const k_page[PG_COUNT] = {
-    NULL, "PAGE OF 16 STEPS", "PAGE OF 8 TILES", NULL, NULL,
+    NULL, "PAGE OF 8 TILES", "PAGE OF 16 STEPS", NULL, NULL,
     NULL, NULL, "PAGE OF 16 STEPS", NULL, NULL
 };
 static const char *const k_select[PG_COUNT] = {
-    "OPEN CHANNEL IN PATTERN", "CLEAR STEP", "ADD TILE", "USE FOR CHANNEL", "MUTE (EDIT: SOLO)",
+    "MAKE SECTIONAL", "ADD TILE", "CLEAR STEP", "USE FOR CHANNEL", "MUTE (EDIT: SOLO)",
     "NEXT WAVE PRESET (WAVE)", "NEW VIBRATO", "APPLY EFFECT", "NEW ARPEGGIO", "NEW SONG"
 };
 static const char *const k_edit[PG_COUNT] = {
-    NULL, "HOLD (+SELECT); STAY (+KEY)", "REMOVE (+SELECT); MOVE (+CURSOR)", NULL, "SOLO (+SELECT)",
+    "PATTERN / APPEND (+K3)", "REMOVE (+SELECT); MOVE (+CURSOR)", "HOLD (+SELECT); STAY (+KEY)", NULL, "SOLO (+SELECT)",
     NULL, NULL, NULL, NULL, NULL
 };
 

@@ -34,6 +34,7 @@
 #include "grid.h"
 #include "nav.h"
 #include "screens.h"
+#include "solo.h"
 #include "song_parse.h"
 #include "song_write.h"
 #include "steps.h"
@@ -231,7 +232,7 @@ static void test_nav(void) {
     nav_t n;
     nav_init(&n);
     CHECK(nav_page(&n) == PG_SONG);
-    static const page_t order[5] = { PG_PATTERN, PG_CHAIN, PG_INSTRUMENT, PG_MIX, PG_SONG };
+    static const page_t order[5] = { PG_SEQUENCE, PG_PATTERN, PG_INSTRUMENT, PG_MIX, PG_SONG };
     for (int i = 0; i < 5; i++) {
         nav_seq(&n);
         CHECK(nav_page(&n) == order[i]);
@@ -249,7 +250,7 @@ static void test_nav(void) {
     nav_goto(&n, SCREEN_PATTERN);
     nav_open(&n, PG_FX);
     nav_seq(&n);
-    CHECK(nav_page(&n) == PG_CHAIN);
+    CHECK(nav_page(&n) == PG_INSTRUMENT);
 
     /* HOME: short press backs out, long hold shows help and does not. */
     nav_goto(&n, SCREEN_MIX);
@@ -828,13 +829,59 @@ static void test_edit_patterns(void) {
     }
 
     /* A plain hand-written pattern is editable and keeps its other steps. */
-    CHECK(parse_text("chip gameboy\nbpm 120\npat p = inst bass C4:2 . vol:7 E4 - hat\n", &s));
+    CHECK(parse_text("chip gameboy\nbpm 120\ninst lead type=pulse1 duty=50\n"
+                     "inst bass type=wave volume=90\n"
+                     "pat p = inst bass C4:2 . vol:7 E4 - hat\n", &s));
     CHECK_ST(edit_pattern_editable(&s, 0), EDIT_OK);
     CHECK_ST(edit_pattern_set_note(&s, 0, 2, 67), EDIT_OK); /* replace the rest */
     CHECK(song_contains(&s, "pat p = inst bass C4:2 G4 vol:7 E4 - hat"));
     CHECK_ST(edit_pattern_set_rest(&s, 0, 0), EDIT_OK);      /* note:2 -> rest + rest */
     CHECK(song_contains(&s, "pat p = inst bass . . G4 vol:7 E4 - hat"));
     CHECK(idempotent(&s, "hand-written pattern"));
+    bax_song_free(&s);
+
+    /* The note's own instrument switch: set, read back, replace and clear. */
+    CHECK(parse_text("chip gameboy\nbpm 120\ninst lead type=pulse1 duty=50\n"
+                     "inst bass type=wave volume=90\n"
+                     "pat p = C4:2 . E4\n", &s));
+    CHECK(strcmp(edit_pattern_inst_at(&s.patterns[0], 0), "") == 0);
+    CHECK_ST(edit_pattern_set_inst(&s, 0, 0, "bass"), EDIT_OK);
+    CHECK(song_contains(&s, "pat p = inst bass C4:2 . E4"));
+    CHECK(strcmp(edit_pattern_inst_at(&s.patterns[0], 0), "bass") == 0);
+    CHECK(strcmp(edit_pattern_inst_at(&s.patterns[0], 2), "") == 0);
+    CHECK_ST(edit_pattern_set_inst(&s, 0, 0, "lead"), EDIT_OK); /* replace in place */
+    CHECK(song_contains(&s, "pat p = inst lead C4:2 . E4"));
+    CHECK_ST(edit_pattern_set_inst(&s, 0, 1, "lead"), EDIT_INSIDE_NOTE); /* a held step */
+    CHECK_ST(edit_pattern_set_inst(&s, 0, 2, "nope"), EDIT_NOT_FOUND);
+    CHECK_ST(edit_pattern_set_inst(&s, 0, 0, ""), EDIT_OK);      /* back to the default */
+    CHECK(song_contains(&s, "pat p = C4:2 . E4"));
+    CHECK(idempotent(&s, "instrument switch"));
+    bax_song_free(&s);
+
+    /* Rename: the pattern and every reference (sequence, section part, channel). */
+    CHECK(parse_text("chip gameboy\nbpm 120\ninst lead type=pulse1 duty=50\n"
+                     "pat riff = C4 . E4 .\npat fill = G4 . . .\n"
+                     "seq s = riff fill riff\nchannel 1 => inst lead seq s\n", &s));
+    CHECK_ST(edit_pattern_rename(&s, 0, "verse"), EDIT_OK);
+    CHECK(strcmp(s.patterns[0].name, "verse") == 0);
+    CHECK(strcmp(s.sequences[0].items[0].pattern_name, "verse") == 0);
+    CHECK(strcmp(s.sequences[0].items[2].pattern_name, "verse") == 0);
+    CHECK(strcmp(s.sequences[0].items[1].pattern_name, "fill") == 0);
+    CHECK(song_contains(&s, "seq s = verse fill verse"));
+    CHECK(idempotent(&s, "renamed pattern"));
+    CHECK_ST(edit_pattern_rename(&s, 0, "fill"), EDIT_NAME_TAKEN);
+    CHECK_ST(edit_pattern_rename(&s, 0, "1bad"), EDIT_NAME_SHAPE);
+    CHECK_ST(edit_pattern_rename(&s, 0, "with space"), EDIT_NAME_SHAPE);
+    CHECK_ST(edit_pattern_rename(&s, 0, "e1"), EDIT_NAME_SHAPE); /* would read as a note */
+    CHECK_ST(edit_pattern_rename(&s, 0, "verse"), EDIT_OK);      /* same name: no-op */
+    bax_song_free(&s);
+    /* A `channel => pat <refs>` list follows the rename, modifiers included. */
+    CHECK(parse_text("chip gameboy\nbpm 120\ninst lead type=pulse1 duty=50\n"
+                     "pat riff = C4 . E4 .\npat fill = G4 . . .\n"
+                     "channel 1 => inst lead pat riff:oct(1)\n", &s));
+    CHECK_ST(edit_pattern_rename(&s, 0, "verse"), EDIT_OK);
+    CHECK(strcmp(s.channels[0].ref_names[0], "verse:oct(1)") == 0);
+    CHECK(song_contains(&s, "channel 1 => inst lead pat verse:oct(1)"));
     bax_song_free(&s);
 }
 
@@ -935,6 +982,38 @@ static void test_edit_sequences(void) {
     bax_song_free(&s);
 }
 
+/* ------------------------------------------------------------------------ */
+/* Edit: sections + forms (feature 012)                                      */
+/* ------------------------------------------------------------------------ */
+
+static void test_edit_sections_forms(void) {
+    bax_song_t s;
+    bax_song_init(&s); /* edit_new_song builds on an initialised, empty song */
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    CHECK(edit_song_editable(&s) == EDIT_OK);
+    CHECK_ST(edit_song_make_sectional(&s), EDIT_OK);
+    CHECK(s.section_count == 1);
+    CHECK(s.form_count == 1);
+    CHECK(s.channel_auto_form);
+    CHECK(strcmp(s.sections[0].name, "section1") == 0);
+    CHECK(s.sections[0].part_count == BAX_MAX_CHANNELS);
+    CHECK(strcmp(s.forms[0].name, "f1") == 0);
+    CHECK(s.forms[0].section_count == 1);
+    bax_song_free(&s);
+    /* Ensure allocator is clean for subsequent tests. */
+    bax_mem_use_libc();
+}
+
+/* The named role part of a section (parts resolve by role name). */
+static bax_section_part_t *test_role_part(bax_song_t *s, const char *sec_name, const char *role) {
+    for (size_t k = 0; k < s->section_count; k++) {
+        if (strcmp(s->sections[k].name, sec_name) != 0) continue;
+        for (size_t i = 0; i < s->sections[k].part_count; i++)
+            if (strcmp(s->sections[k].parts[i].part_name, role) == 0) return &s->sections[k].parts[i];
+    }
+    return NULL;
+}
+
 static void test_mix(void) {
     mix_state_t m;
     mix_reset(&m);
@@ -974,9 +1053,199 @@ static void turn(composer_t *c, ctl_encoder_t e, int d) {
     composer_encoder(c, e, d);
 }
 
+/* Builder edges: K3 selects and cycles instead of appending, removing a
+ * section a form still plays is refused, and changing the active form keeps the
+ * auto-form instrument assignments. */
+static void test_builder_edges(void) {
+    bax_song_t s;
+    CHECK(parse_text("chip gameboy\nbpm 120\n"
+                     "inst lead type=pulse1 duty=50\n"
+                     "inst arp type=pulse2 duty=25\n"
+                     "pat mel_a = C4 . E4 .\npat mel_b = D4 . F4 .\n"
+                     "pat harm_a = E4 . . .\n"
+                     "section intro use mel_a harm_a . .\n"
+                     "section verse use mel_a harm_a . .\n"
+                     "form main = intro verse\n"
+                     "channel auto form main inst=lead|arp|lead|arp\n", &s));
+    composer_t c;
+    composer_init(&c, &s);
+    g_now += 100;
+    if (composer_page(&c) != PG_SONG || s.section_count != 2) {
+        CHECK(0);
+        bax_song_free(&s);
+        return;
+    }
+
+    /* One tile in the mel lane: the first turn only selects it, then turns
+     * cycle that tile's pattern. No tile is appended and sec_pat stays valid. */
+    {
+        bax_section_part_t *mel = test_role_part(&s, "intro", "mel");
+        CHECK(mel && mel->pattern_count == 1);
+        if (mel) {
+            /* One-tile lane: a plain turn only moves the cursor (tile -> the
+               "+" append slot -> back). It never edits and never appends. */
+            turn(&c, ENC_K3, 1); /* select tile 0 */
+            CHECK(c.sec_pat == 0);
+            CHECK(strcmp(mel->patterns[0], "mel_a") == 0);
+            turn(&c, ENC_K3, 1); /* the "+" slot */
+            CHECK(c.sec_pat == 1 && mel->pattern_count == 1);
+            CHECK(strcmp(mel->patterns[0], "mel_a") == 0);
+            turn(&c, ENC_K3, -1); /* back to the tile */
+            CHECK(c.sec_pat == 0 && mel->pattern_count == 1);
+            /* EDIT+K3 cycles the selected tile's pattern, clamped: turning back
+               and forth changes that tile instead of appending tiles. */
+            composer_button(&c, BTN_EDIT, 1, 0);
+            turn(&c, ENC_K3, 1);
+            composer_button(&c, BTN_EDIT, 0, 0);
+            CHECK(mel->pattern_count == 1 && c.sec_pat == 0);
+            CHECK(strcmp(mel->patterns[0], "mel_a") != 0);
+            composer_button(&c, BTN_EDIT, 1, 0);
+            turn(&c, ENC_K3, -1);
+            turn(&c, ENC_K3, 1);
+            composer_button(&c, BTN_EDIT, 0, 0);
+            CHECK(mel->pattern_count == 1 && c.sec_pat == 0);
+            /* EDIT+K3 on the "+" slot appends a tile. */
+            turn(&c, ENC_K3, 1); /* to "+" */
+            CHECK(c.sec_pat == 1 && mel->pattern_count == 1);
+            composer_button(&c, BTN_EDIT, 1, 0);
+            turn(&c, ENC_K3, 1);
+            composer_button(&c, BTN_EDIT, 0, 0);
+            CHECK(mel->pattern_count == 2);
+            CHECK(c.sec_pat == 1);
+        }
+    }
+
+    /* Three tiles in one role: the cursor reaches the middle tile, navigation
+       leaves the patterns untouched, and EDIT+K3 edits only the selected tile. */
+    {
+        bax_song_t s3;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "pat a1 = C4 . . .\npat a2 = D4 . . .\npat a3 = E4 . . .\n"
+                         "section intro use a1 . . .\n"
+                         "form main = intro\n"
+                         "channel auto form main inst=lead|lead|lead|lead\n", &s3));
+        composer_t c3;
+        composer_init(&c3, &s3);
+        g_now += 100;
+        bax_section_part_t *pm = test_role_part(&s3, "intro", "mel");
+        CHECK(pm != NULL);
+        if (pm) {
+            CHECK_ST(edit_section_insert_pattern(&s3, 0, 0, 1, 1), EDIT_OK);
+            CHECK_ST(edit_section_insert_pattern(&s3, 0, 0, 2, 2), EDIT_OK);
+            CHECK(pm->pattern_count == 3);
+            c3.sec_pat = -1;
+            turn(&c3, ENC_K3, 1); /* tile 0 */
+            CHECK(c3.sec_pat == 0);
+            turn(&c3, ENC_K3, 1); /* tile 1: the middle tile */
+            CHECK(c3.sec_pat == 1);
+            turn(&c3, ENC_K3, 1); /* tile 2 */
+            CHECK(c3.sec_pat == 2);
+            turn(&c3, ENC_K3, -1); /* back to the middle tile */
+            CHECK(c3.sec_pat == 1);
+            /* Navigation changed nothing. */
+            CHECK(strcmp(pm->patterns[0], "a1") == 0);
+            CHECK(strcmp(pm->patterns[1], "a2") == 0);
+            CHECK(strcmp(pm->patterns[2], "a3") == 0);
+            /* Editing the middle tile changes only that tile. */
+            composer_button(&c3, BTN_EDIT, 1, 0);
+            turn(&c3, ENC_K3, 1);
+            composer_button(&c3, BTN_EDIT, 0, 0);
+            CHECK(c3.sec_pat == 1);
+            CHECK(strcmp(pm->patterns[0], "a1") == 0);
+            CHECK(strcmp(pm->patterns[1], "a2") != 0);
+            CHECK(strcmp(pm->patterns[2], "a3") == 0);
+        }
+        bax_song_free(&s3);
+    }
+
+    /* A section a form still lists cannot be removed, and the refusal leaves
+     * the song untouched. */
+    {
+        size_t before = s.section_count;
+        CHECK_ST(edit_section_remove(&s, 0), EDIT_SECTION_USED);
+        CHECK(s.section_count == before);
+        CHECK(s.forms[0].section_count == 2);
+    }
+
+    /* Switching the active form keeps the instrument assignments (the song is
+     * already sectional, so this is not the initial conversion). */
+    {
+        size_t f2 = 0;
+        CHECK_ST(edit_auto_form_set_inst(&s, 0, "arp"), EDIT_OK);
+        CHECK(edit_auto_form_inst_index(&s, 0) == 1);
+        CHECK_ST(edit_form_new(&s, &f2), EDIT_OK);
+        CHECK_ST(edit_form_insert(&s, f2, 0, 0), EDIT_OK);
+        CHECK_ST(edit_auto_form_set(&s, f2), EDIT_OK);
+        CHECK(edit_auto_form_inst_index(&s, 0) == 1); /* still "arp", not reset to "lead" */
+        CHECK(strcmp(s.auto_form_name, s.forms[f2].name) == 0);
+    }
+
+    bax_song_free(&s);
+}
+
 static void key(composer_t *c, int k) {
     composer_note_key(c, k, 1);
     composer_note_key(c, k, 0);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Pattern audition view ("PLAY: THIS PATTERN")                              */
+/* ------------------------------------------------------------------------ */
+
+static void test_solo_song(void) {
+    bax_song_t s;
+    bax_song_init(&s);
+    CHECK(parse_text("chip gameboy\nbpm 120\ninst lead type=pulse1 duty=50\n"
+                     "inst bass type=wave volume=90\n"
+                     "pat p1 = C4 . E4 .\npat p2 = G3 . . .\n"
+                     "seq s1 = p1 p2\nseq s2 = p2\n"
+                     "channel 1 => inst lead seq s1\nchannel 2 => inst bass seq s2\n", &s));
+
+    solo_song_t solo;
+    CHECK(solo_song_build(&s, 0, 0, "", &solo) == 1);
+    /* Only the chosen channel plays, and only the chosen pattern. */
+    CHECK(solo.view.sequence_count == 1 && solo.view.sequences == &solo.seq);
+    CHECK(solo.seq.item_count == 1 && strcmp(solo.seq.items[0].pattern_name, "p1") == 0);
+    CHECK(solo.view.channel_auto_form == false);
+    CHECK(solo.view.section_count == 0 && solo.view.form_count == 0);
+    CHECK(solo.view.channels[0].ref_count == 1 &&
+          strcmp(solo.view.channels[0].ref_names[0], solo.seq.name) == 0);
+    CHECK(solo.view.channels[1].ref_count == 0);
+    CHECK(strcmp(solo.view.channels[0].default_inst, "lead") == 0);
+    /* The real song is untouched. */
+    CHECK(strcmp(s.channels[0].ref_names[0], "s1") == 0 && s.sequence_count == 2);
+
+    /* A channel with no instrument borrows the audition's, so the view is audible. */
+    solo_song_t bare;
+    CHECK(solo_song_build(&s, 0, 2, "bass", &bare) == 1);
+    CHECK(strcmp(bare.view.channels[2].default_inst, "bass") == 0);
+
+    /* The view compiles: one pattern's events, all on the chosen channel. */
+    gb_song_blob_t blob;
+    char err[96];
+    CHECK(gb_blob_build(&solo.view, 44100u, &blob, err, sizeof(err)));
+    CHECK(blob.event_count > 0 && blob.total_frames > 0);
+    {
+        uint32_t i;
+        int other = 0;
+        for (i = 0; i < blob.event_count; i++) {
+            if (blob.events[i].channel != 0) other++;
+        }
+        CHECK(other == 0);
+    }
+    /* Playing the whole song has more events than the one pattern. */
+    {
+        gb_song_blob_t full;
+        CHECK(gb_blob_build(&s, 44100u, &full, err, sizeof(err)));
+        CHECK(full.event_count > blob.event_count);
+        gb_blob_free(&full);
+    }
+    gb_blob_free(&blob);
+
+    CHECK(solo_song_build(&s, 5, 0, "", &solo) == 0); /* no such pattern */
+    CHECK(solo_song_build(&s, 0, 9, "", &solo) == 0); /* no such channel */
+    bax_song_free(&s);
 }
 
 static int toast_is(const composer_t *c, const char *text) {
@@ -1033,6 +1302,8 @@ static void test_controller(void) {
 
     /* Navigation: SEQ cycles, HOME backs out, hold HOME shows help. */
     press(&c, BTN_SEQ);
+    CHECK(composer_page(&c) == PG_SEQUENCE);
+    press(&c, BTN_SEQ);
     CHECK(composer_page(&c) == PG_PATTERN);
     composer_take_events(&c);
 
@@ -1079,10 +1350,153 @@ static void test_controller(void) {
     CHECK(c.step == 16);
     turn(&c, ENC_PAGE, -1);
     CHECK(c.step == 0);
-    turn(&c, ENC_K3, 1); /* next pattern */
-    CHECK(c.pat == 1 && c.step == 0);
-    turn(&c, ENC_K3, -1);
-    CHECK(c.pat == 0);
+    /* K3 walks the patterns; past the last one it asks before creating one. */
+    {
+        size_t before = s.pattern_count; /* edit_new_song seeds one per channel */
+        int i;
+        for (i = 1; i < (int)before; i++) {
+            turn(&c, ENC_K3, 1);
+            CHECK(c.pat == i && c.step == 0);
+        }
+        CHECK(s.pattern_count == before && composer_modal(&c) == COMPOSER_MODAL_NONE);
+        turn(&c, ENC_K3, 1); /* past the last: the dialog opens, nothing is created */
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NEW_PATTERN);
+        CHECK(s.pattern_count == before && c.pat == (int)before - 1);
+        turn(&c, ENC_K1, 3); /* a stray turn does not answer the dialog */
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NEW_PATTERN && s.pattern_count == before);
+        press(&c, BTN_SELECT); /* yes: the pattern appears and becomes current */
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+        CHECK(s.pattern_count == before + 1 && c.pat == (int)before);
+        CHECK(strcmp(s.patterns[before].name, "p5") == 0);
+        CHECK(total_steps(&s, before) == 16);
+        CHECK(toast_is(&c, "NEW PATTERN CREATED"));
+        turn(&c, ENC_K3, 1); /* past the new last one again: ask again */
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NEW_PATTERN);
+        press(&c, BTN_HOME); /* back out: nothing is created */
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE && s.pattern_count == before + 1);
+        CHECK(toast_is(&c, "CANCELLED"));
+        turn(&c, ENC_K3, -(int)before - 1); /* back to the first: clamp, no creation */
+        CHECK(c.pat == 0 && s.pattern_count == before + 1);
+
+        /* EDIT + K3 opens the rename dialog seeded with the pattern's name. */
+        CHECK(song_contains(&s, "p1"));
+        composer_button(&c, BTN_EDIT, 1, g_now);
+        turn(&c, ENC_K3, 1);
+        composer_button(&c, BTN_EDIT, 0, g_now);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_RENAME);
+        CHECK(strcmp(composer_modal_text(&c), "p1") == 0);
+        CHECK(composer_modal_caret(&c) == 1);
+        turn(&c, ENC_CURSOR, -1);           /* caret to the first character */
+        CHECK(composer_modal_caret(&c) == 0);
+        turn(&c, ENC_K3, 1);                /* 'p' -> 'Q' */
+        CHECK(strcmp(composer_modal_text(&c), "Q1") == 0);
+        turn(&c, ENC_K1, 1);                /* ... and back to 'P' */
+        CHECK(strcmp(composer_modal_text(&c), "P1") == 0);
+        turn(&c, ENC_CURSOR, 1);
+        turn(&c, ENC_K3, 1);                /* '1' -> '2' */
+        CHECK(strcmp(composer_modal_text(&c), "P2") == 0);
+        press(&c, BTN_SELECT);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+        CHECK(strcmp(s.patterns[0].name, "P2") == 0 && toast_is(&c, "PATTERN RENAMED"));
+        /* Every reference followed the rename: the old name is gone. */
+        CHECK(!song_contains(&s, "p1") && song_contains(&s, "P2"));
+        /* Put the original name back for the tests that follow. */
+        CHECK_ST(edit_pattern_rename(&s, 0, "p1"), EDIT_OK);
+        CHECK(strcmp(s.sequences[0].items[0].pattern_name, "p1") == 0);
+    }
+
+    /* EDIT + K4 gives the note its own instrument switch (an `inst` token). */
+    {
+        turn(&c, ENC_CURSOR, -8); /* back to step 0 of pattern 2 */
+        turn(&c, ENC_K3, -1);     /* pattern p1 */
+        CHECK(c.pat == 0);
+        turn(&c, ENC_CURSOR, 3);
+        turn(&c, ENC_K1, 1); /* a note to hang the switch on */
+        CHECK(composer_page(&c) == PG_PATTERN);
+        composer_button(&c, BTN_EDIT, 1, g_now);
+        turn(&c, ENC_K4, 1);
+        composer_button(&c, BTN_EDIT, 0, g_now);
+        CHECK(strcmp(edit_pattern_inst_at(&s.patterns[0], c.step), s.instruments[0].name) == 0);
+        CHECK(song_contains(&s, "inst lead C4") || song_contains(&s, "inst lead "));
+        composer_button(&c, BTN_EDIT, 1, g_now);
+        turn(&c, ENC_K4, -1); /* back to the channel default */
+        composer_button(&c, BTN_EDIT, 0, g_now);
+        CHECK(edit_pattern_inst_at(&s.patterns[0], c.step)[0] == '\0');
+        turn(&c, ENC_CURSOR, -8); /* leave the cursor where the next tests expect it */
+        CHECK(c.step == 0);
+    }
+
+    /* A struck key always sounds: with no channel instrument it falls back to the
+     * song's first instrument instead of refusing with "NO INSTRUMENT". */
+    {
+        bax_song_t bare;
+        CHECK(parse_text("chip gameboy\nbpm 120\ninst lead type=pulse1 duty=50\n"
+                         "inst bass type=wave volume=80\n"
+                         "pat p = C4 . E4\nseq s = p\nchannel 1 => seq s\n", &bare));
+        composer_t bc;
+        composer_init(&bc, &bare);
+        g_now = 2000;
+        nav_goto(&bc.nav, SCREEN_PATTERN);
+        CHECK(bc.pat == 0 && bc.channel == 0);
+        CHECK(edit_channel_inst_index(&bare, 0) < 0); /* no `inst` on the channel */
+        (void)composer_take_events(&bc);
+        composer_note_key(&bc, 7, 1);
+        CHECK(composer_take_events(&bc) & CEV_AUDITION_ON);
+        CHECK(bc.audition_inst == 0 && bc.audition_midi == 60);
+        composer_note_key(&bc, 7, 0);
+        bax_song_free(&bare);
+    }
+
+    /* Structured song: Song K4 picks the instrument for the selected role's
+     * channel (the auto-form `inst=` list) instead of saying UNUSED HERE. */
+    {
+        bax_song_t ss;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\ninst arp type=pulse2 duty=25\n"
+                         "inst bass type=wave volume=90\ninst kick type=noise gb:width=7\n"
+                         "pat mel_a = C4 . E4 .\npat harm_a = E4 . . .\n"
+                         "pat bass_a = C3 . . .\npat drum_a = kick . . .\n"
+                         "section intro use mel_a harm_a bass_a drum_a\n"
+                         "form main = intro\n"
+                         "channel auto form main inst=lead|arp|bass|kick\n", &ss));
+        CHECK(ss.channel_auto_form && ss.section_count == 1 && ss.form_count == 1);
+        composer_t sc;
+        composer_init(&sc, &ss);
+        g_now += 100;
+        CHECK(composer_page(&sc) == PG_SONG);
+        CHECK(edit_auto_form_inst_index(&ss, 0) == 0);
+        {
+            int before = edit_auto_form_inst_index(&ss, 1);
+            turn(&sc, ENC_K2, 1); /* role 2 (harm) */
+            CHECK(sc.role_cursor == 1);
+            turn(&sc, ENC_K4, 1); /* next instrument for that role */
+            CHECK(edit_auto_form_inst_index(&ss, 1) == before + 1);
+            turn(&sc, ENC_K4, -1);
+            CHECK(edit_auto_form_inst_index(&ss, 1) == before);
+        }
+        CHECK_ST(edit_auto_form_set_inst(&ss, 1, "nope"), EDIT_NOT_FOUND);
+        CHECK_ST(edit_auto_form_set_inst(&ss, 1, ""), EDIT_RANGE);
+        bax_song_free(&ss);
+    }
+
+    /* PLAY on the Pattern screen auditions that pattern alone. */
+    {
+        nav_goto(&c.nav, SCREEN_PATTERN);
+        (void)composer_take_events(&c);
+        CHECK(composer_pattern_solo(&c) == 0);
+        press(&c, BTN_PLAY);
+        CHECK(composer_take_events(&c) == CEV_PLAY_TOGGLE);
+        CHECK(composer_pattern_solo(&c) == 1 && toast_is(&c, "PLAY: THIS PATTERN"));
+        press(&c, BTN_PLAY);
+        (void)composer_take_events(&c);
+        CHECK(composer_pattern_solo(&c) == 0 && toast_is(&c, "PLAY: WHOLE SONG"));
+        press(&c, BTN_PLAY); /* solo on again, then leave the page: whole song */
+        (void)composer_take_events(&c);
+        CHECK(composer_pattern_solo(&c) == 1);
+        nav_goto(&c.nav, SCREEN_SONG);
+        CHECK(composer_pattern_solo(&c) == 0);
+        nav_goto(&c.nav, SCREEN_PATTERN);
+    }
 
     /* Pattern effect via K4 and via the FX picker. */
     size_t vib;
@@ -1111,7 +1525,7 @@ static void test_controller(void) {
 
     /* Hold HOME: help card appears, other controls are ignored, release does not back out. */
     press(&c, BTN_SEQ);
-    CHECK(composer_page(&c) == PG_PATTERN);
+    CHECK(composer_page(&c) == PG_SEQUENCE);
     g_now += 100;
     composer_button(&c, BTN_HOME, 1, g_now);
     c.redraw = 0;
@@ -1123,17 +1537,16 @@ static void test_controller(void) {
     press(&c, BTN_SEQ);
     turn(&c, ENC_K1, 5);
     composer_note_key(&c, 3, 1);
-    CHECK(composer_page(&c) == PG_PATTERN);
+    CHECK(composer_page(&c) == PG_SEQUENCE);
     CHECK((composer_take_events(&c) & CEV_AUDITION_ON) == 0);
     composer_note_key(&c, 3, 0); /* release while help is open still stops the audition */
     CHECK((composer_take_events(&c) & CEV_AUDITION_OFF) != 0);
     g_now += NAV_HELP_HOLD_MS + 50;
     composer_button(&c, BTN_HOME, 0, g_now);
-    CHECK(!c.nav.help && composer_page(&c) == PG_PATTERN);
+    CHECK(!c.nav.help && composer_page(&c) == PG_SEQUENCE);
 
-    /* Chain. */
-    press(&c, BTN_SEQ);
-    CHECK(composer_page(&c) == PG_CHAIN);
+    /* Sequence. */
+    CHECK(composer_page(&c) == PG_SEQUENCE);
     press(&c, BTN_SELECT); /* add the NEXT pattern after the cursor */
     CHECK(s.sequences[0].item_count == 2 && c.tile == 1);
     CHECK(strcmp(s.sequences[0].items[1].pattern_name, "p2") == 0);
@@ -1160,6 +1573,8 @@ static void test_controller(void) {
     CHECK(c.channel == 0);
 
     /* Instrument screen and envelope page. */
+    press(&c, BTN_SEQ);
+    CHECK(composer_page(&c) == PG_PATTERN);
     press(&c, BTN_SEQ);
     CHECK(composer_page(&c) == PG_INSTRUMENT);
     turn(&c, ENC_K1, 1);
@@ -1611,8 +2026,8 @@ static void test_screens(void) {
     CHECK(row_has(&g, 4, "OFF"));
     mix_reset(&c.mix);
 
-    /* Chain screen shows the tile text exactly as the song will be written. */
-    nav_goto(&c.nav, SCREEN_CHAIN);
+    /* Sequence screen shows the tile text exactly as the song will be written. */
+    nav_goto(&c.nav, SCREEN_SEQUENCE);
     CHECK_ST(edit_seq_set_oct(&s, 0, 0, 1), EDIT_OK);
     render(&c, &g);
     CHECK(row_has(&g, 3, "P1:OCT(1)"));
@@ -1937,6 +2352,16 @@ static int print_screens(void) {
     c.arp_eff = (int16_t)edit_effect_nth(&s, BAX_EFFECT_ARPEGGIO, 0);
     c.mix.mute = 1u << 3;
     composer_set_playhead(&c, 30, 100);
+    printf("# Screens (text preview)\n\n");
+    printf("Text dump of the legacy character-grid renderer (`grid.c`), generated by\n");
+    printf("`host/tests/composer/test_composer --screens` (`make controls-matrix`). The\n");
+    printf("on-device UI is the pixel-canvas renderer (feature 005 D9); see\n");
+    printf("[screenshots/](screenshots/README.md) for the authoritative frames.\n\n");
+    printf("Row 0 of every page is the title bar: page name, `EDIT` (while the modifier is\n");
+    printf("held), the octave shift (`OCT+0`, `OCT-1`, ... for note entry and audition), and\n");
+    printf("the transport. The canvas renderer draws the transport as a play triangle or a\n");
+    printf("stop square followed by `PLAY` / `STOP`; a character cell cannot hold the shape,\n");
+    printf("so the icon is missing from this preview.\n\n");
     for (int p = 0; p < PG_COUNT; p++) {
         nav_init(&c.nav);
         c.inst = (p == PG_ENV) ? 2 : 0;
@@ -1974,6 +2399,9 @@ static int print_matrix(void) {
     printf("on every page.\n\n");
     printf("**Hardware status:** all 14 raw ids are identified (T034, verified on a real FM-1).\n");
     printf("The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the device.\n\n");
+    printf("**EDIT combos** (they change what a knob does, so they are not in the knob table):\n");
+    printf("Pattern `EDIT+K3` = rename the pattern, `EDIT+K4` = the note's own instrument switch;\n");
+    printf("Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = move tile.\n\n");
     printf("## Raw button ids\n\n| raw id | button |\n|---|---|\n");
     for (int i = 0; i < CTL_RAW_BUTTONS; i++) {
         ctl_button_t b = ctl_button_from_raw(i);
@@ -2016,7 +2444,10 @@ int main(int argc, char **argv) {
     test_edit_effects();
     test_edit_patterns();
     test_edit_sequences();
+    test_edit_sections_forms();
+    test_builder_edges();
     test_mix();
+    test_solo_song();
     test_controller();
     test_grid();
     test_glyphs();

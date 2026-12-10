@@ -17,7 +17,7 @@
 #include "nav.h"
 
 static const char *const k_page_names[PG_COUNT] = {
-    "SONG", "PATTERN", "SEQUENCE", "INSTRUMENT", "MIX",
+    "SONG", "SEQUENCE", "PATTERN", "INSTRUMENT", "MIX",
     "ENVELOPE", "VIBRATO", "EFFECTS", "ARPEGGIO", "SETTINGS"
 };
 

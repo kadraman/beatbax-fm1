@@ -58,7 +58,16 @@ def main():
 
     failures = 0
     ok_count = refuse_count = 0
+    # The round-trip harness writes fixed names in the repo root; clear them
+    # before each fixture so a leftover from an earlier/aborted or concurrent run
+    # can never be verified in its place.
+    canon_files = [os.path.join(REPO, "custom.canon.bax"), os.path.join(REPO, "custom.canon2.bax")]
     for path, spec in matrix.items():
+        for canon in canon_files:
+            try:
+                os.remove(canon)
+            except OSError:
+                pass
         full = os.path.join(REPO, path)
         code, out = run([BIN, full])
         expected = spec.get("expect")

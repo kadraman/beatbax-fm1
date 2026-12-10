@@ -8,6 +8,10 @@ on every page.
 **Hardware status:** all 14 raw ids are identified (T034, verified on a real FM-1).
 The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the device.
 
+**EDIT combos** (they change what a knob does, so they are not in the knob table):
+Pattern `EDIT+K3` = rename the pattern, `EDIT+K4` = the note's own instrument switch;
+Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = move tile.
+
 ## Raw button ids
 
 | raw id | button |
@@ -45,7 +49,7 @@ The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the devi
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| SELECT | OPEN CHANNEL IN PATTERN |
+| SELECT | MAKE SECTIONAL |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
@@ -53,7 +57,7 @@ The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the devi
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
-| EDIT | UNUSED HERE (unused here) |
+| EDIT | PATTERN / APPEND (+K3) |
 | PLAY | PLAY / STOP |
 | REC | REC (NOT YET: 007) |
 | SAVE | SAVE (NOT YET: 006) |
@@ -68,36 +72,6 @@ The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the devi
 | MASTER | OUTPUT LEVEL |
 
 K1-K4 labels: TEMPO, STEPS/BAR, CHANNEL, INSTRUMENT
-
-## PATTERN
-
-| control | job |
-|---|---|
-| SEQ | NEXT SCREEN |
-| HOME | BACK (HOLD: HELP) |
-| SELECT | CLEAR STEP |
-| ENV | ENVELOPE PAGE |
-| LFO | VIBRATO PAGE |
-| FX | EFFECT PICKER |
-| ARP | ARPEGGIO PAGE |
-| GLO | SONG SETTINGS PAGE |
-| OCT- | OCTAVE DOWN |
-| OCT+ | OCTAVE UP |
-| EDIT | HOLD (+SELECT); STAY (+KEY) |
-| PLAY | PLAY / STOP |
-| REC | REC (NOT YET: 007) |
-| SAVE | SAVE (NOT YET: 006) |
-| K1 | NOTE |
-| K2 | LENGTH |
-| K3 | PATTERN |
-| K4 | EFFECT |
-| CURSOR | STEP |
-| PAGE | PAGE OF 16 STEPS |
-| FINE | FINE / COARSE STEP |
-| KEYS | ENTER NOTE + AUDITION |
-| MASTER | OUTPUT LEVEL |
-
-K1-K4 labels: NOTE, LENGTH, PATTERN, EFFECT
 
 ## SEQUENCE
 
@@ -128,6 +102,36 @@ K1-K4 labels: NOTE, LENGTH, PATTERN, EFFECT
 | MASTER | OUTPUT LEVEL |
 
 K1-K4 labels: PATTERN, OCTAVE, BIND SEQ, CHANNEL
+
+## PATTERN
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | CLEAR STEP |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | HOLD (+SELECT); STAY (+KEY) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | NOTE |
+| K2 | LENGTH |
+| K3 | PATTERN |
+| K4 | EFFECT |
+| CURSOR | STEP |
+| PAGE | PAGE OF 16 STEPS |
+| FINE | FINE / COARSE STEP |
+| KEYS | ENTER NOTE + AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: NOTE, LENGTH, PATTERN, EFFECT
 
 ## INSTRUMENT
 

@@ -97,6 +97,22 @@ and (newer builds) `--remote PORT --headless` for live JSON-RPC control.
 
 ## Caveats
 
+- **Use the pinned `master`, not the 0.5.1 release, for anything with transport.** The 2026-11-14
+  0.5.1 release boots the composer and draws every screen, but once `PLAY` starts the run never
+  terminates and no snapshot is written after the transport. The pinned master runs it: feature 012's
+  LCD captures, including pattern solo, come from `badaa0127`.
+- **Emulation is slow.** On this class of host the composer image emulates at roughly 1/20 real time,
+  and ~1/45 once the transport streams (6 s emulated ≈ 129 s; 8 s with audio ≈ 174 s). Budget minutes
+  per run, keep `--keys` scripts short, and do not diagnose a hang from a 30 s wait.
+- **Building master on Windows without Visual Studio.** rustup's `x86_64-pc-windows-gnu` host works,
+  but a mingw gcc on `PATH` (w64devkit here) fails to link Rust build scripts — `cannot find
+  -lgcc_eh`. Link with rust's own lld and its self-contained mingw libs instead:
+
+  ```powershell
+  rustup-init -y --profile minimal --default-host x86_64-pc-windows-gnu --default-toolchain stable
+  $env:RUSTFLAGS = '-C linker=rust-lld -C link-self-contained=yes'
+  cargo build --release -p fm1-emu      # ~20 s -> target\release\fm1-emu.exe
+  ```
 - **Button id/name mismatch.** The emulator labels raw id 3 as `SCL` in its docs; our verified
   hardware map (checklist-005) is id 3 = **SELECT**. Address controls by id where possible, and
   re-check names against your emulator version before scripting.

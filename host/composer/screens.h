@@ -38,6 +38,7 @@
 
 #include "composer.h"
 #include "grid.h"
+#include "canvas.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -57,6 +58,14 @@ int help_card_count(const composer_t *c);
 
 /* Draw the current page (or its help card) into `g`. */
 void screens_render(const composer_t *c, grid_t *g, uint32_t now_ms);
+
+/* Draw the current page into the pixel canvas `cv` (feature 005 D9). The
+ * grid-based screens_render remains for compatibility; this is the graphical
+ * renderer path. Its title bar is the same four items as the grid's (page
+ * name, EDIT, octave shift, transport) with the transport drawn as an icon
+ * (play triangle / stop square) followed by the word PLAY or STOP, and the
+ * octave spelled "OCT+0" so it cannot be read as a number. */
+void screens_render_canvas(const composer_t *c, canvas_t *cv, uint32_t now_ms);
 
 /* Live value of knob k (0..3) on the current page, e.g. "12.5%" or "C4". Never empty. */
 void screens_knob_value(const composer_t *c, int k, char *buf, int cap);

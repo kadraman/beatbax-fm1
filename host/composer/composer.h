@@ -62,6 +62,17 @@ extern "C" {
 #define COMPOSER_TOAST_MS 2000u
 #define COMPOSER_TOAST_LEN 40
 
+/* A dialog drawn over the page body (feature 012). */
+typedef enum {
+    COMPOSER_MODAL_NONE = 0,
+    COMPOSER_MODAL_NEW_PATTERN, /* "create a new pattern?" — SELECT = yes, HOME = no */
+    COMPOSER_MODAL_RENAME       /* pattern name entry — SELECT = ok, HOME = cancel */
+} composer_modal_t;
+
+/* Characters the rename dialog cycles through, in this order. */
+#define COMPOSER_RENAME_CHARS "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+#define COMPOSER_RENAME_MAX 24 /* fits the dialog card at 8 px per character */
+
 typedef struct {
     bax_song_t *song;
     nav_t nav;
@@ -79,6 +90,12 @@ typedef struct {
     int16_t vib_eff;       /* vibrato effect on the LFO page, -1 none */
     int16_t arp_eff;       /* arpeggio effect on the ARP page, -1 none */
     uint8_t fx_pick;       /* FX picker highlight: 0 none, 1.. = n-th named effect */
+
+    /* Feature 012: section/form builder state */
+    int16_t form_cursor;   /* index into song->forms[], -1 none */
+    int16_t sec_cursor;    /* index within the form's section_names[], -1 none */
+    uint8_t role_cursor;   /* 0..3: mel/harm/bass/perc */
+    int16_t sec_pat;       /* pattern index within the role part, -1 = append */
 
     /* Panel state */
     int8_t octave;         /* OCT-/OCT+ shift, in octaves (-3..+3) */
@@ -99,6 +116,10 @@ typedef struct {
     uint8_t toast_on;
     uint8_t new_song_arm;   /* NEW SONG confirm armed */
     uint32_t new_song_at;   /* when armed (ms) */
+    uint8_t solo;          /* PLAY auditions just the current pattern */
+    uint8_t modal;         /* composer_modal_t: dialog over the body */
+    char modal_name[BAX_MAX_NAME_LEN]; /* rename buffer */
+    uint8_t modal_caret;   /* rename caret position */
     char status[16];        /* persistent status line ("" = none), e.g. "MAX 1234 US" */
     uint32_t now;          /* last time seen (ms) */
 } composer_t;
@@ -139,6 +160,16 @@ uint8_t composer_audible_mask(const composer_t *c);
 
 /* Page currently shown. */
 page_t composer_page(const composer_t *c);
+
+/* The dialog currently over the page body (COMPOSER_MODAL_NONE when none). */
+int composer_modal(const composer_t *c);
+
+/* Rename dialog text and caret ("" / 0 when the dialog is closed). */
+const char *composer_modal_text(const composer_t *c);
+int composer_modal_caret(const composer_t *c);
+
+/* 1 when PLAY auditions only the pattern on screen, 0 when it plays the song. */
+int composer_pattern_solo(const composer_t *c);
 
 #ifdef __cplusplus
 }
