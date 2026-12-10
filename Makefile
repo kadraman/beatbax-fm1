@@ -15,6 +15,12 @@ PYTHON   ?= python3
 CC       ?= gcc
 CFLAGS   ?= -std=c99 -Wall -Wextra -Ihost/song
 EMU_DRIVER := $(PYTHON) tools/emulator/run_emu.py
+# The user guides are Markdown; `make docs-pdf` prints them through a headless
+# Edge/Chrome (tools/md-to-pdf.py, no Python packages needed). Point MD2PDF_BROWSER
+# at the browser if it is not in a standard location.
+MD2PDF   := $(PYTHON) tools/md-to-pdf.py
+DOCS_PDF := docs/beatbax-fm-guide.pdf docs/beatbax-fm1-tutorial.pdf
+DOC_SHOTS := $(wildcard docs/ui/screenshots/*.png docs/ui/screenshots/*/*.png)
 
 # Shared engine sources (feature 009). SONG_CORE is the allocation-aware, stdio-free
 # song model/parser/writer; SONG_HOST adds the host-only file helpers (song_io).
@@ -59,7 +65,7 @@ export AC79_SDK        ?= $(HOME)/.jieli/ac79-sdk
 .PHONY: help all clean build build-player build-selftest build-loader package package-player \
 	package-selftest test test-host test-unit \
 	test-coverage test-render test-compare test-engine test-composer engine-mem render-bax \
-	controls-matrix canvas-doc emu-run emu-test emu-correlate
+	controls-matrix canvas-doc docs-pdf emu-run emu-test emu-correlate
 
 help:
 	@echo "BeatBax FM-1 (firmware & host tooling)"
@@ -72,6 +78,7 @@ help:
 	@echo "  make test-compare    render fixtures and compare to BeatBax CLI"
 	@echo "  make engine-mem      measure parse/compile memory per fixture (feature 010)"
 	@echo "  make controls-matrix regenerate docs/ui/controls-matrix.md + screens.md"
+	@echo "  make docs-pdf        print docs/*.pdf from the Markdown user guides"
 	@echo ""
 	@echo "Build (JieLi pi32 toolchain, WSL/Linux):"
 	@echo "  make build           build the composer image ($(NAME).bin)"
@@ -199,6 +206,18 @@ canvas-doc:
 	mkdir -p docs/ui/screenshots
 	$(CC) $(CFLAGS) -I$(COMPOSER_DIR) -Ihost/render/gameboy $(SONG_HOST) $(GB_BLOB) $(COMPOSER_SRC) $(COMPOSER_TESTS)/test_canvas.c -o $(COMPOSER_TESTS)/test_canvas
 	$(COMPOSER_TESTS)/test_canvas docs/ui/screenshots
+
+# --- Documentation PDFs ---
+# The committed user guides: docs/beatbax-fm-guide.md (reference) and
+# docs/beatbax-fm1-tutorial.md (lessons). Both are printed from the Markdown so the
+# PDFs cannot drift from the text; screenshots are inlined by tools/md-to-pdf.py.
+docs-pdf: $(DOCS_PDF)
+
+docs/beatbax-fm-guide.pdf: docs/beatbax-fm-guide.md tools/md-to-pdf.py $(DOC_SHOTS)
+	$(MD2PDF) $< $@
+
+docs/beatbax-fm1-tutorial.pdf: docs/beatbax-fm1-tutorial.md tools/md-to-pdf.py $(DOC_SHOTS)
+	$(MD2PDF) $< $@ --break-h2
 
 test: check-eol test-host test-coverage test-render test-engine test-composer test-compare
 

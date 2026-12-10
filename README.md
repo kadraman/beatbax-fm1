@@ -48,6 +48,8 @@ beatbax-fm1/
 
 Song model reference: [`docs/song-model.md`](docs/song-model.md).  
 Renderer reference: [`docs/renderer.md`](docs/renderer.md).  
+Composer guide: [`docs/beatbax-fm-guide.md`](docs/beatbax-fm-guide.md) ([PDF](docs/beatbax-fm-guide.pdf)).  
+Tutorial (twelve lessons): [`docs/beatbax-fm1-tutorial.md`](docs/beatbax-fm1-tutorial.md) ([PDF](docs/beatbax-fm1-tutorial.pdf)).  
 Build and flash: [`firmware/README.md`](firmware/README.md). Recovery: [`docs/hardware/recovery.md`](docs/hardware/recovery.md).
 
 ## Spec-driven development
@@ -100,6 +102,8 @@ Feature 012 aligned the page order and the Song screen with BeatBax's shared vis
 | Settings | GLO | tempo, steps per bar, scale root and mode |
 
 Every control has a job on every screen, or an on-screen *unused here* message; the full table is [docs/ui/controls-matrix.md](docs/ui/controls-matrix.md) and text snapshots of every screen are in [docs/ui/screens.md](docs/ui/screens.md). SAVE and REC are labelled stubs until features 006 and 007.
+
+The reference for the whole UI is [docs/beatbax-fm-guide.md](docs/beatbax-fm-guide.md); the step-by-step course with screenshots is [docs/beatbax-fm1-tutorial.md](docs/beatbax-fm1-tutorial.md). Both are committed as PDFs too — `make docs-pdf` reprints them from the Markdown.
 
 The composer is verified on a real FM-1 ([docs/hardware/checklist-005.md](docs/hardware/checklist-005.md)): all 14 button ids are identified, every control is mapped per screen, and the image builds, boots, edits and plays within the audio budget. PRESETS, ALGORITHM and SCL do not exist as buttons on the device, so the instrument-list and scale pages were dropped; the instrument screen selects instruments and GLO exposes the song root and mode. Compile latency for a large pattern set is still unmeasured. The feature-012 UI is host-verified (frame and control tests); its emulator and hardware pass is tracked in [docs/hardware/checklist-012.md](docs/hardware/checklist-012.md) (spec tasks T007 / T008).
 

@@ -95,7 +95,12 @@ what [`docs/emulator.md`](../../emulator.md) requires. Two things worth knowing:
 ```sh
 make canvas-doc            # writes PPM frames into docs/ui/screenshots/
 python -c "import glob,os;from PIL import Image;[ (lambda p: (Image.open(p).convert('RGB').resize((720,720), Image.NEAREST).save(p[:-4]+'.png'), os.remove(p)))(p) for p in sorted(glob.glob('docs/ui/screenshots/*.ppm')) ]"
+make docs-pdf              # reprints docs/beatbax-fm-guide.pdf + docs/beatbax-fm1-tutorial.pdf
 ```
+
+`make docs-pdf` runs [`tools/md-to-pdf.py`](../../tools/md-to-pdf.py), which converts the two
+guides to print-styled HTML and prints them with a headless Edge/Chrome, so the PDFs always
+match the Markdown and these frames.
 
 `test_canvas` also asserts the frame invariants (blue title bar, non-empty dirty
 rects) and the pattern cell vocabulary (badge chip colours, sustain colour,
