@@ -116,6 +116,8 @@ title bar shows the `EDIT` chip and the octave shift as `OCT±n`.
 
 - [x] All required rows passed (host, build, emulator, and the 10 hardware rows on a real FM-1,
       2026-12-10).
-- [ ] Emulator captures attached to the PR / issue #26 (T007) — the 13 frames are committed in
-      [`docs/ui/screenshots/emulator/`](../ui/screenshots/README.md); link them when the PR opens.
-- [ ] Results linked from the feature issue or PR (issue #26).
+- [x] Emulator captures attached to the PR / issue #26 (T007) — the 13 frames are committed in
+      [`docs/ui/screenshots/emulator/`](../ui/screenshots/README.md) and ship in PR
+      [#28](https://github.com/kadraman/beatbax-fm1/pull/28).
+- [x] Results linked from the feature issue or PR (issue #26) — PR
+      [#28](https://github.com/kadraman/beatbax-fm1/pull/28) cites this checklist and issue #26.
