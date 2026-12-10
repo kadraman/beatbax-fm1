@@ -76,7 +76,7 @@ Start with [specs/README.md](specs/README.md) and [specs/constitution.md](specs/
 | 009 | On-device song engine (parser, compiler, writer in fixed memory) | [#15](https://github.com/kadraman/beatbax-fm1/issues/15) | complete |
 | 010 | Production on-device song-memory budget | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | complete |
 | 011 | Slim the song-model name/raw buffers | [#24](https://github.com/kadraman/beatbax-fm1/issues/24) | draft |
-| 012 | Shared visual vocabulary (page order, Song builder, title bar) | [#26](https://github.com/kadraman/beatbax-fm1/issues/26) | in-progress |
+| 012 | Shared visual vocabulary (page order, Song builder, title bar) | [#26](https://github.com/kadraman/beatbax-fm1/issues/26) | complete |
 
 See [ROADMAP.md](ROADMAP.md) and [specs/STATUS.md](specs/STATUS.md).
 
@@ -84,7 +84,7 @@ See [ROADMAP.md](ROADMAP.md) and [specs/STATUS.md](specs/STATUS.md).
 
 The composer is a fully graphical, multi-screen UI on the 240 x 240 panel. There is no text editor for `.bax` on the device. Press SEQ to cycle the main screens, HOME to go back, and hold HOME for a help card that lists every control on the current page.
 
-Feature 012 aligned the page order and the Song screen with BeatBax's shared visual vocabulary ([specs/features/012-shared-visual-vocabulary/](specs/features/012-shared-visual-vocabulary/)): the main screens cycle **Song → Sequence → Pattern → Instrument → Mix**, and Song is the **section/form builder** (form + role lanes) rather than a lane overview. The old Chain screen is the Sequence screen. Every screen draws through the pixel canvas renderer, and its title bar reads: page name, the `EDIT` chip while the modifier is held, the octave shift as `OCT±n`, and the transport as a ▶/■ icon followed by `PLAY` or `STOP`.
+Feature 012 aligned the page order and the Song screen with BeatBax's shared visual vocabulary ([specs/complete/012-shared-visual-vocabulary/](specs/complete/012-shared-visual-vocabulary/)): the main screens cycle **Song → Sequence → Pattern → Instrument → Mix**, and Song is the **section/form builder** (form + role lanes) rather than a lane overview. The old Chain screen is the Sequence screen. Every screen draws through the pixel canvas renderer, and its title bar reads: page name, the `EDIT` chip while the modifier is held, the octave shift as `OCT±n`, and the transport as a ▶/■ icon followed by `PLAY` or `STOP`.
 
 | Screen | How to reach it | What it does |
 |---|---|---|

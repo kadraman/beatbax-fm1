@@ -1,7 +1,7 @@
 # Hardware checklist — feature 012 shared visual vocabulary
 
-Record results before moving `specs/features/012-shared-visual-vocabulary/` to `specs/complete/`
-([spec.md](../../specs/features/012-shared-visual-vocabulary/spec.md), issue
+Results of the release gate for `specs/complete/012-shared-visual-vocabulary/`
+([spec.md](../../specs/complete/012-shared-visual-vocabulary/spec.md), issue
 [#26](https://github.com/kadraman/beatbax-fm1/issues/26)).
 Host rows are verified; **EMU** rows were run in the pinned `fm1-emu` master and the **HW** rows on a
 real FM-1 (see the session log below). Do not tick a row without running it.

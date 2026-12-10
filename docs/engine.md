@@ -4,7 +4,7 @@ The song engine is the C code that turns `.bax` text into a structured model, ex
 a timed event schedule, compiles the playable song blob, and writes canonical `.bax` back.
 It lives in [`host/song/`](../host/song/) and [`host/render/gameboy/`](../host/render/gameboy/)
 and is compiled **unchanged** for the host tools and for the FM-1 firmware. Spec:
-[`specs/features/009-device-song-engine/`](../specs/features/009-device-song-engine/).
+[`specs/complete/009-device-song-engine/`](../specs/complete/009-device-song-engine/).
 
 Status: **complete**. Host, build, golden and hardware checks all pass
 ([checklist-009](hardware/checklist-009.md), all rows ticked; self-test PASS on the FM-1).

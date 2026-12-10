@@ -8,7 +8,7 @@ Tasks marked **(hw)** need the physical FM-1 and stay unticked until verified on
 > Song → Sequence → Pattern → Instrument → Mix, the Song screen is the section/form builder, and the
 > Chain screen is named Sequence. T010 / T022 / T030 below record the wording as 005 shipped; the live
 > UI contract is [`specs/global/ui.md`](../../global/ui.md) with
-> [`specs/features/012-shared-visual-vocabulary/`](../../features/012-shared-visual-vocabulary/), and the
+> [`specs/complete/012-shared-visual-vocabulary/`](../012-shared-visual-vocabulary/), and the
 > current hardware checklist is [`docs/hardware/checklist-012.md`](../../../docs/hardware/checklist-012.md).
 
 ## Phase 0: Foundation (blocks stories)
