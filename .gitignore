@@ -20,6 +20,7 @@ host/tests/render/test_stream
 tools/render-bax
 .cmp-tmp/
 out.wav
+work/            # fm1-emu LCD snapshots (work/lcd_<ms>.bmp) and its scratch output
 
 # Toolchains / deps
 .deps/

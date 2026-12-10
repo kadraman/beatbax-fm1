@@ -40,6 +40,14 @@ device and were removed.
 | 23 | Hold PLAY at power-on still enters ROM download mode; reinstall of the 004 player or stock firmware succeeds | PASS | See [`recovery.md`](recovery.md) |
 | 24 | USB-MIDI enumerates and OTA update from the host still works from the composer image | PASS | |
 
+**Superseded in part by feature 012.** This record describes the UI as 005 shipped: the
+character-grid renderer, and the page order Song > Pattern > Chain > Instrument > Mix (row 12). Feature
+012 replaced the renderer with the pixel canvas, renamed Chain to Sequence, moved to
+Song → Sequence → Pattern → Instrument → Mix, made Song the section/form builder, and added the
+`EDIT` chip / `OCT±n` / ▶`PLAY` · ■`STOP` title bar. The current checklist is
+[`checklist-012.md`](checklist-012.md); the live contract is
+[`specs/global/ui.md`](../../specs/global/ui.md).
+
 ## Button identification (row 8)
 
 | raw id | label on the device | notes |

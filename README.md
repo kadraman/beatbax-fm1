@@ -74,19 +74,23 @@ Start with [specs/README.md](specs/README.md) and [specs/constitution.md](specs/
 | 007 | Live play and record | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) | draft |
 | 008 | Named-effect parity (vib / arp / port / bend) | — | complete |
 | 009 | On-device song engine (parser, compiler, writer in fixed memory) | [#15](https://github.com/kadraman/beatbax-fm1/issues/15) | complete |
-| 010 | Production on-device song-memory budget | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | draft |
+| 010 | Production on-device song-memory budget | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | complete |
+| 011 | Slim the song-model name/raw buffers | [#24](https://github.com/kadraman/beatbax-fm1/issues/24) | draft |
+| 012 | Shared visual vocabulary (page order, Song builder, title bar) | [#26](https://github.com/kadraman/beatbax-fm1/issues/26) | in-progress |
 
 See [ROADMAP.md](ROADMAP.md) and [specs/STATUS.md](specs/STATUS.md).
 
-## Composer screens (feature 005)
+## Composer screens (features 005, 012)
 
 The composer is a fully graphical, multi-screen UI on the 240 x 240 panel. There is no text editor for `.bax` on the device. Press SEQ to cycle the main screens, HOME to go back, and hold HOME for a help card that lists every control on the current page.
 
+Feature 012 aligned the page order and the Song screen with BeatBax's shared visual vocabulary ([specs/features/012-shared-visual-vocabulary/](specs/features/012-shared-visual-vocabulary/)): the main screens cycle **Song → Sequence → Pattern → Instrument → Mix**, and Song is the **section/form builder** (form + role lanes) rather than a lane overview. The old Chain screen is the Sequence screen. Every screen draws through the pixel canvas renderer, and its title bar reads: page name, the `EDIT` chip while the modifier is held, the octave shift as `OCT±n`, and the transport as a ▶/■ icon followed by `PLAY` or `STOP`.
+
 | Screen | How to reach it | What it does |
 |---|---|---|
-| Song | start screen; SEQ cycles back to it | tempo, four channel lanes, playhead |
-| Pattern | SEQ, or SELECT on a lane | step cells; note keys write notes |
+| Song | start screen; SEQ cycles back to it | section/form builder (form + role lanes, classic-song notice) |
 | Sequence | SEQ | per-channel sequence tiles |
+| Pattern | SEQ, or SELECT on a lane | step cells; note keys write notes |
 | Instrument | SEQ | duty, envelope, sweep, noise width |
 | Mix | SEQ | transient mute and solo (never saved), instrument volume |
 | Envelope | ENV | envelope graph; draw the waveform on a wave instrument |
@@ -97,7 +101,7 @@ The composer is a fully graphical, multi-screen UI on the 240 x 240 panel. There
 
 Every control has a job on every screen, or an on-screen *unused here* message; the full table is [docs/ui/controls-matrix.md](docs/ui/controls-matrix.md) and text snapshots of every screen are in [docs/ui/screens.md](docs/ui/screens.md). SAVE and REC are labelled stubs until features 006 and 007.
 
-The composer is verified on a real FM-1 ([docs/hardware/checklist-005.md](docs/hardware/checklist-005.md)): all 14 button ids are identified, every control is mapped per screen, and the image builds, boots, edits and plays within the audio budget. PRESETS, ALGORITHM and SCL do not exist as buttons on the device, so the instrument-list and scale pages were dropped; the instrument screen selects instruments and GLO exposes the song root and mode. Compile latency for a large pattern set is still unmeasured.
+The composer is verified on a real FM-1 ([docs/hardware/checklist-005.md](docs/hardware/checklist-005.md)): all 14 button ids are identified, every control is mapped per screen, and the image builds, boots, edits and plays within the audio budget. PRESETS, ALGORITHM and SCL do not exist as buttons on the device, so the instrument-list and scale pages were dropped; the instrument screen selects instruments and GLO exposes the song root and mode. Compile latency for a large pattern set is still unmeasured. The feature-012 UI is host-verified (frame and control tests); its emulator and hardware pass is tracked in [docs/hardware/checklist-012.md](docs/hardware/checklist-012.md) (spec tasks T007 / T008).
 
 ## Emulator testing
 
