@@ -60,6 +60,7 @@
 #include "composer.h"
 #include "controls.h"
 #include "screens.h"
+#include "solo.h"
 #include "ui/gfx.h"
 
 #include "master_taper.h"
@@ -125,8 +126,15 @@ static int32_t aud_gain;
 static uint8_t aud_releasing;
 
 static bax_song_t g_song;
+static solo_song_t g_solo;   /* one-pattern view for "PLAY: THIS PATTERN" */
+static int g_blob_solo;      /* the blob in g_blob was built from g_solo */
+static int g_solo_loop;      /* repeat the soloed pattern until PLAY stops it */
 static composer_t g_comp;
-static grid_t g_grid;
+/* Feature 005 D9: a full 240x240 RGB565 framebuffer + canvas (115 KB in .bss,
+ * within the 432 KB RAM region from feature 010). Only dirty rectangles are
+ * sent to the panel. */
+static uint16_t g_fb[CANVAS_W * CANVAS_H];
+static canvas_t g_canvas;
 
 static uint32_t boots_ok;
 static uint32_t boot_stage;
@@ -333,8 +341,8 @@ static void mark_stage(uint32_t s)
 
 static void draw_now(uint32_t now)
 {
-    screens_render(&g_comp, &g_grid, now);
-    gfx_present(&g_grid);
+    screens_render_canvas(&g_comp, &g_canvas, now);
+    gfx_present_canvas(&g_canvas);
     g_comp.redraw = 0;
 }
 
@@ -345,14 +353,39 @@ static void compile_failed(const char *reason)
     composer_message(&g_comp, reason);
 }
 
+/* The instrument a soloed pattern should sound with when its channel has none:
+ * the channel default, else the instrument page's selection, else the first
+ * instrument in the song. */
+static const char *solo_inst_name(void)
+{
+    int ch = g_comp.channel;
+    const bax_instrument_t *in = NULL;
+    if (ch >= 0 && ch < BAX_MAX_CHANNELS && g_song.channels[ch].default_inst[0])
+        in = bax_song_find_instrument(&g_song, g_song.channels[ch].default_inst);
+    if (!in && g_comp.inst >= 0 && (size_t)g_comp.inst < g_song.instrument_count)
+        in = &g_song.instruments[g_comp.inst];
+    if (!in && g_song.instrument_count > 0)
+        in = &g_song.instruments[0];
+    return in ? in->name : "";
+}
+
 /* Compile the model into g_blob. Returns 1 on success. The callback is silent while this
- * runs (a long song takes seconds), and the watchdog is fed from the timer IRQ. */
+ * runs (a long song takes seconds), and the watchdog is fed from the timer IRQ.
+ * "PLAY: THIS PATTERN" compiles a one-pattern view instead of the whole song. */
 static int compile_song(uint32_t now)
 {
     char errbuf[96];
     int v;
+    const bax_song_t *target = &g_song;
+    int solo = 0;
 
-    composer_message(&g_comp, "COMPILING...");
+    if (composer_pattern_solo(&g_comp) && g_comp.pat >= 0 &&
+        solo_song_build(&g_song, (size_t)g_comp.pat, g_comp.channel, solo_inst_name(), &g_solo)) {
+        target = &g_solo.view;
+        solo = 1;
+    }
+
+    composer_message(&g_comp, solo ? "COMPILING PATTERN..." : "COMPILING...");
     draw_now(now);
 
     rt_busy = 1;
@@ -363,7 +396,7 @@ static int compile_song(uint32_t now)
         blob_ok = 0;
     }
     feed_in_isr = 1;
-    if (!gb_blob_build(&g_song, DEVICE_RATE, &g_blob, errbuf, sizeof(errbuf))) {
+    if (!gb_blob_build(target, DEVICE_RATE, &g_blob, errbuf, sizeof(errbuf))) {
         feed_in_isr = 0;
         rt_busy = 0;
         compile_failed(errbuf[0] ? errbuf : "CANNOT COMPILE");
@@ -383,6 +416,7 @@ static int compile_song(uint32_t now)
     }
     blob_ok = 1;
     blob_dirty = 0;
+    g_blob_solo = solo;
     FL_FAR(gb_stream_init)(&g_stream, &g_blob);
     g_stream.chan_mask = composer_audible_mask(&g_comp);
     rt_busy = 0;
@@ -392,17 +426,21 @@ static int compile_song(uint32_t now)
 
 static void transport_toggle(uint32_t now)
 {
+    int want_solo = composer_pattern_solo(&g_comp) ? 1 : 0;
     if (g_stream.playing) {
+        g_solo_loop = 0;
         rt_busy = 1;
         __asm__ volatile("" ::: "memory");
         FL_FAR(gb_stream_stop)(&g_stream);
         rt_busy = 0;
         return;
     }
-    if (!blob_ok || blob_dirty) {
+    /* A change of scope (song <-> one pattern) needs a fresh compile. */
+    if (!blob_ok || blob_dirty || g_blob_solo != want_solo) {
         if (!compile_song(now))
             return;
     }
+    g_solo_loop = want_solo;
     rt_busy = 1;
     __asm__ volatile("" ::: "memory");
     g_stream.chan_mask = composer_audible_mask(&g_comp);
@@ -502,7 +540,7 @@ static void app_main(void)
     mark_stage(3);
     mark_stage(4);
 
-    gfx_invalidate();
+    canvas_init(&g_canvas, g_fb, 0);
     draw_now(ms);
 
     for (;;) {
@@ -592,6 +630,17 @@ static void app_main(void)
             aud_off_pending = 1;
         if (ev & CEV_PLAY_TOGGLE)
             transport_toggle(now);
+
+        /* A soloed pattern repeats until PLAY stops it. gb_stream clears `playing`
+           at the end but leaves `frame` at the last block, while an explicit stop
+           rewinds it to 0 — so this only restarts a pattern that ran to the end. */
+        if (g_solo_loop && blob_ok && !g_stream.playing && g_blob.total_frames > 0 &&
+            g_stream.frame >= g_blob.total_frames) {
+            rt_busy = 1;
+            __asm__ volatile("" ::: "memory");
+            FL_FAR(gb_stream_play)(&g_stream);
+            rt_busy = 0;
+        }
 
         /* Transport and playhead for the Song screen and the title bar. */
         composer_set_playing(&g_comp, g_stream.playing);

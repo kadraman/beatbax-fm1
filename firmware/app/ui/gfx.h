@@ -18,6 +18,7 @@
 #include <stdint.h>
 
 #include "grid.h"
+#include "canvas.h"
 
 /* Bring up the panel (does not turn the backlight on) and clear it to black. */
 void gfx_init(void);
@@ -35,5 +36,9 @@ void gfx_fill(uint8_t palette_index);
 /* Solid rectangle in RGB565 (boot stage marks, OTA progress, fault screen). It paints
  * outside the cell grid's knowledge, so it invalidates: the next gfx_present resends all. */
 void gfx_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t rgb565);
+
+/* Present the pixel canvas (feature 005 D9): send every dirty rectangle and
+ * clear the dirty list. Returns the number of pixels sent. Main loop only. */
+int gfx_present_canvas(canvas_t *cv);
 
 #endif /* BB_UI_GFX_H */

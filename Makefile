@@ -30,7 +30,7 @@ GB_BLOB   := $(GB_NOTE) $(GB_DIR)/gb_embed.c $(GB_DIR)/gb_peak.c $(GB_DIR)/gb_st
 ENGINE_SRC := $(SONG_CORE) $(GB_BLOB)
 # Feature 005: portable composer core (navigation, control map, step math, model edits, controller).
 COMPOSER_DIR := host/composer
-COMPOSER_SRC := $(addprefix $(COMPOSER_DIR)/,steps.c edit.c controls.c nav.c composer.c grid.c glyphs.c screens.c)
+COMPOSER_SRC := $(addprefix $(COMPOSER_DIR)/,steps.c edit.c controls.c nav.c composer.c grid.c glyphs.c screens.c canvas.c solo.c)
 COMPOSER_TESTS := host/tests/composer
 ENGINE_TESTS := host/tests/engine
 SHIM_DIR  := .shim-tmp
@@ -59,7 +59,7 @@ export AC79_SDK        ?= $(HOME)/.jieli/ac79-sdk
 .PHONY: help all clean build build-player build-selftest build-loader package package-player \
 	package-selftest test test-host test-unit \
 	test-coverage test-render test-compare test-engine test-composer engine-mem render-bax \
-	controls-matrix emu-run emu-test emu-correlate
+	controls-matrix canvas-doc emu-run emu-test emu-correlate
 
 help:
 	@echo "BeatBax FM-1 (firmware & host tooling)"
@@ -194,7 +194,13 @@ controls-matrix:
 	$(COMPOSER_TESTS)/test_composer --matrix > docs/ui/controls-matrix.md
 	$(COMPOSER_TESTS)/test_composer --screens > docs/ui/screens.md
 
-test: test-host test-coverage test-render test-engine test-composer test-compare
+# Render every composer page through the pixel canvas to PPMs in docs/ui/screenshots (feature 005 D9).
+canvas-doc:
+	mkdir -p docs/ui/screenshots
+	$(CC) $(CFLAGS) -I$(COMPOSER_DIR) -Ihost/render/gameboy $(SONG_HOST) $(GB_BLOB) $(COMPOSER_SRC) $(COMPOSER_TESTS)/test_canvas.c -o $(COMPOSER_TESTS)/test_canvas
+	$(COMPOSER_TESTS)/test_canvas docs/ui/screenshots
+
+test: check-eol test-host test-coverage test-render test-engine test-composer test-compare
 
 # Host CLI: render a .bax to a mono WAV via the fixed-point renderer
 #   (builds tools/render-bax; run it directly: tools/render-bax <song> <out.wav> 44100).
@@ -209,7 +215,19 @@ test-compare: render-bax
 
 # --- Firmware targets (WSL/Linux) ---
 
-build:
+# Shell scripts must be LF: a CRLF checkout makes `sh build.sh` die with
+# "set: Illegal option -" (see .gitattributes: `*.sh text eol=lf`). git's own
+# end-of-line view is the check, so it works the same in WSL and on Windows.
+check-eol:
+	@bad=$$(git ls-files --eol '*.sh' | grep -E 'w/(crlf|mixed)' || true); \
+	if [ -n "$$bad" ]; then \
+		echo "error: shell script(s) with CRLF endings (sh fails: 'set: Illegal option -')"; \
+		echo "$$bad"; \
+		echo "fix: git add --renormalize . ; then re-check out the file"; \
+		exit 1; \
+	fi
+
+build: check-eol
 	cd $(APP_DIR) && sh ./build.sh composer
 
 build-player:

@@ -18,7 +18,7 @@
 #include "steps.h"
 #include "bax_libc.h"
 
-#define CHAIN_TILES_PER_PAGE 8
+#define SEQ_TILES_PER_PAGE 8
 #define OCTAVE_MIN (-3)
 #define OCTAVE_MAX 3
 
@@ -66,6 +66,37 @@ static int step_mult(const composer_t *c) {
     return c->coarse ? 5 : 1;
 }
 
+static bool song_is_structured(const composer_t *c) {
+    return c->song->form_count > 0 && c->song->section_count > 0 && c->song->channel_auto_form;
+}
+
+/* Index of the section currently selected on the Song screen (structured songs
+   only), or -1. The Sequence screen edits this section's role-part patterns. */
+static int cur_section_index(const composer_t *c) {
+    const bax_song_t *s = c->song;
+    const bax_form_t *f;
+    const bax_section_t *sec;
+    if (!song_is_structured(c)) return -1;
+    if (c->form_cursor < 0 || c->sec_cursor < 0) return -1;
+    f = &s->forms[c->form_cursor];
+    if ((size_t)c->sec_cursor >= f->section_count) return -1;
+    sec = bax_song_find_section(s, f->section_names[c->sec_cursor]);
+    return sec ? (int)(sec - s->sections) : -1;
+}
+
+/* Role part (mel/harm/bass/perc) of the current section, or NULL. */
+static const bax_section_part_t *cur_role_part(const composer_t *c, int role) {
+    int sec_idx = cur_section_index(c);
+    const bax_section_t *sec;
+    size_t i;
+    if (sec_idx < 0 || role < 0 || role >= EDIT_ROLE_COUNT) return NULL;
+    sec = &c->song->sections[sec_idx];
+    for (i = 0; i < sec->part_count; i++)
+        if (strcmp(sec->parts[i].part_name, edit_role_names[role]) == 0)
+            return &sec->parts[i];
+    return NULL;
+}
+
 page_t composer_page(const composer_t *c) {
     return nav_page(&c->nav);
 }
@@ -97,17 +128,45 @@ static void clamp_state(composer_t *c) {
     int max_step = total < EDIT_PAT_MAX_STEPS ? total : (total > 0 ? total - 1 : 0);
     if (c->step > max_step) c->step = (uint16_t)max_step;
 
-    size_t seq;
-    if (edit_channel_chain(s, c->channel, &seq) == EDIT_OK) {
-        size_t n = s->sequences[seq].item_count;
+    if (song_is_structured(c)) {
+        /* Tile is a position within the current section's role part. */
+        const bax_section_part_t *part = cur_role_part(c, c->channel);
+        size_t n = part ? part->pattern_count : 0;
         if (c->tile >= n) c->tile = n ? (uint16_t)(n - 1) : 0;
     } else {
-        c->tile = 0;
+        size_t seq;
+        if (edit_channel_chain(s, c->channel, &seq) == EDIT_OK) {
+            size_t n = s->sequences[seq].item_count;
+            if (c->tile >= n) c->tile = n ? (uint16_t)(n - 1) : 0;
+        } else {
+            c->tile = 0;
+        }
     }
     if (c->wave_cursor > 31) c->wave_cursor = 31;
     if (c->wave_scroll > 16) c->wave_scroll = 16;
     if (c->vib_eff >= (int)s->effect_count) c->vib_eff = -1;
     if (c->arp_eff >= (int)s->effect_count) c->arp_eff = -1;
+    /* Feature 012: section/form builder state. */
+    if (c->form_cursor < 0 || (size_t)c->form_cursor >= s->form_count) {
+        c->form_cursor = s->form_count > 0 ? 0 : -1;
+    }
+    if (c->form_cursor >= 0 && (size_t)c->form_cursor < s->form_count) {
+        const bax_form_t *f = &s->forms[c->form_cursor];
+        if (c->sec_cursor < 0 || (size_t)c->sec_cursor >= f->section_count)
+            c->sec_cursor = f->section_count > 0 ? 0 : -1;
+        if (c->sec_cursor >= 0 && (size_t)c->sec_cursor < f->section_count) {
+            const char *sn = f->section_names[c->sec_cursor];
+            const bax_section_t *sec = bax_song_find_section(s, sn);
+            int pc = sec ? edit_section_role_pattern_count(s, (size_t)(sec - s->sections), c->role_cursor) : 0;
+            if (c->sec_pat < -1 || c->sec_pat >= pc)
+                c->sec_pat = pc > 0 ? 0 : -1;
+        } else {
+            c->sec_pat = -1;
+        }
+    } else {
+        c->sec_cursor = -1;
+        c->sec_pat = -1;
+    }
 }
 
 /* Channel changed: follow it with the pattern and instrument selections. */
@@ -185,6 +244,124 @@ static int default_note_midi(const composer_t *c) {
 }
 
 /* ------------------------------------------------------------------------ */
+/* Dialogs                                                                   */
+/* ------------------------------------------------------------------------ */
+
+static void modal_open(composer_t *c, int kind) {
+    c->modal = (uint8_t)kind;
+    c->redraw |= CW_ALL;
+}
+
+static void modal_close(composer_t *c) {
+    if (!c->modal) return;
+    c->modal = COMPOSER_MODAL_NONE;
+    c->modal_name[0] = '\0';
+    c->modal_caret = 0;
+    c->redraw |= CW_ALL;
+}
+
+/* "Create a new pattern?" — SELECT = yes. */
+static void modal_new_pattern(composer_t *c) {
+    size_t idx = 0;
+    edit_status_t st = edit_pattern_new(c->song, &idx);
+    c->modal = COMPOSER_MODAL_NONE;
+    c->modal_name[0] = '\0';
+    c->redraw |= CW_ALL;
+    if (st != EDIT_OK) { toast_status(c, st); return; }
+    c->pat = (int16_t)idx;
+    c->step = 0;
+    clamp_state(c);
+    done(c, EDIT_OK);
+    toast(c, "NEW PATTERN CREATED");
+}
+
+/* One step through the rename character set. Characters outside it (a lower-case
+ * letter from a hand-written song) uppercase on the first step. */
+static char rename_cycle(char ch, int d) {
+    const char *set = COMPOSER_RENAME_CHARS;
+    int n = (int)strlen(set);
+    int idx = -1;
+    int i;
+    for (i = 0; i < n; i++) if (set[i] == ch) { idx = i; break; }
+    if (idx < 0) {
+        char up = (ch >= 'a' && ch <= 'z') ? (char)(ch - 'a' + 'A') : ch;
+        for (i = 0; i < n; i++) if (set[i] == up) { idx = i; break; }
+        if (idx < 0) return set[0];
+        if (d < 0) return set[idx];
+        idx = (idx + 1) % n;
+        return set[idx];
+    }
+    idx = (idx + d) % n;
+    if (idx < 0) idx += n;
+    return set[idx];
+}
+
+/* Open the rename dialog on the pattern on screen, seeded with its name. */
+static void modal_open_rename(composer_t *c) {
+    if (c->pat < 0 || (size_t)c->pat >= c->song->pattern_count) {
+        toast(c, "NO PATTERN");
+        return;
+    }
+    const char *name = c->song->patterns[c->pat].name;
+    size_t n = strlen(name);
+    if (n > COMPOSER_RENAME_MAX) n = COMPOSER_RENAME_MAX;
+    memcpy(c->modal_name, name, n);
+    c->modal_name[n] = '\0';
+    c->modal_caret = (uint8_t)(n ? n - 1 : 0);
+    modal_open(c, COMPOSER_MODAL_RENAME);
+}
+
+static void modal_commit_rename(composer_t *c) {
+    size_t pat = (size_t)c->pat;
+    edit_status_t st = edit_pattern_rename(c->song, pat, c->modal_name);
+    if (st != EDIT_OK) {
+        toast_status(c, st); /* keep the dialog open so the name can be fixed */
+        return;
+    }
+    modal_close(c);
+    done(c, EDIT_OK);
+    toast(c, "PATTERN RENAMED");
+}
+
+/* Buttons inside a dialog: SELECT confirms, HOME cancels, everything else is
+ * ignored so a stray press cannot lose the dialog. */
+static void modal_button(composer_t *c, ctl_button_t b, int pressed) {
+    if (b == BTN_EDIT) {
+        c->edit_down = pressed ? 1 : 0;
+        c->redraw |= CW_STATUS;
+        return;
+    }
+    if (!pressed) {
+        if (b == BTN_HOME) { /* swallow the release of the cancelling press */ }
+        return;
+    }
+    if (b == BTN_HOME) { modal_close(c); toast(c, "CANCELLED"); return; }
+    if (b != BTN_SELECT) return;
+    if (c->modal == COMPOSER_MODAL_NEW_PATTERN) modal_new_pattern(c);
+    else if (c->modal == COMPOSER_MODAL_RENAME) modal_commit_rename(c);
+}
+
+/* Encoders inside a dialog. */
+static void modal_encoder(composer_t *c, ctl_encoder_t e, int d) {
+    if (c->modal == COMPOSER_MODAL_RENAME) {
+        size_t len = strlen(c->modal_name);
+        if (e == ENC_CURSOR || e == ENC_K2) {
+            int next = clampi((int)c->modal_caret + d, 0, len ? (int)len - 1 : 0);
+            c->modal_caret = (uint8_t)next;
+            c->redraw |= CW_BODY;
+        } else if (e == ENC_K1 || e == ENC_K3) {
+            if (len == 0 || c->modal_caret >= len) return;
+            c->modal_name[c->modal_caret] = rename_cycle(c->modal_name[c->modal_caret], e == ENC_K1 ? -1 : 1);
+            c->redraw |= CW_BODY;
+        }
+        return;
+    }
+    (void)e;
+    (void)d;
+    /* NEW_PATTERN: nothing to adjust; the dialog waits for SELECT or HOME. */
+}
+
+/* ------------------------------------------------------------------------ */
 /* Knob handlers (K1-K4)                                                     */
 /* ------------------------------------------------------------------------ */
 
@@ -258,11 +435,15 @@ static void pattern_effect_knob(composer_t *c, int d) {
 }
 
 static void pattern_select_knob(composer_t *c, int d) {
-    if (c->song->pattern_count == 0) {
-        toast(c, "NO PATTERN");
+    int n = (int)c->song->pattern_count;
+    int cur = c->pat < 0 ? 0 : (int)c->pat;
+    /* Turning past the last pattern asks before it creates one: scrolling through
+       the patterns must never accumulate stray empty patterns. */
+    if (d > 0 && (n == 0 || cur >= n - 1)) {
+        modal_open(c, COMPOSER_MODAL_NEW_PATTERN);
         return;
     }
-    c->pat = (int16_t)clampi((c->pat < 0 ? 0 : c->pat) + d, 0, (int)c->song->pattern_count - 1);
+    c->pat = (int16_t)clampi(cur + d, 0, n - 1);
     c->step = 0;
     clamp_state(c);
     body(c);
@@ -290,26 +471,119 @@ static void inst_adjust(composer_t *c, edit_inst_param_t p, int arg, int d) {
 }
 
 static void song_knob(composer_t *c, int k, int d) {
-    switch (k) {
-        case 0: done(c, edit_adjust_bpm(c->song, d * step_mult(c))); break;
-        case 1: done(c, edit_adjust_steps_per_bar(c->song, d)); break;
-        case 2: select_channel(c, c->channel + d); break;
-        default: {
-            if (c->song->instrument_count == 0) {
-                toast(c, "NO INSTRUMENT");
+    bax_song_t *s = c->song;
+    if (!song_is_structured(c)) {
+        /* Classic song: tempo, steps, channel, instrument (same as before). */
+        switch (k) {
+            case 0: done(c, edit_adjust_bpm(c->song, d * step_mult(c))); break;
+            case 1: done(c, edit_adjust_steps_per_bar(c->song, d)); break;
+            case 2: select_channel(c, c->channel + d); break;
+            default: {
+                if (s->instrument_count == 0) { toast(c, "NO INSTRUMENT"); break; }
+                int cur = edit_channel_inst_index(s, c->channel);
+                int next = clampi((cur < 0 ? 0 : cur) + d, 0, (int)s->instrument_count - 1);
+                edit_status_t st = edit_channel_set_inst(c->song, c->channel, (size_t)next);
+                if (st == EDIT_OK) c->inst = (int16_t)next;
+                done(c, st);
                 break;
             }
-            int cur = edit_channel_inst_index(c->song, c->channel);
-            int next = clampi((cur < 0 ? 0 : cur) + d, 0, (int)c->song->instrument_count - 1);
-            edit_status_t st = edit_channel_set_inst(c->song, c->channel, (size_t)next);
-            if (st == EDIT_OK) c->inst = (int16_t)next;
-            done(c, st);
-            break;
         }
+        return;
+    }
+    /* Structured song: section/form builder knobs. */
+    if (k == 0) {
+        /* K1: SECTION — cycle through sections in the form, or append. */
+        const bax_form_t *f = &s->forms[c->form_cursor];
+        int n = (int)f->section_count;
+        if (n == 0) { toast(c, "NO SECTIONS"); return; }
+        int next = clampi(c->sec_cursor + d, 0, n);
+        if (next == n && c->sec_cursor == n - 1 && d > 0) {
+            size_t sec_idx;
+            edit_status_t st = edit_section_new(c->song, &sec_idx);
+            if (st != EDIT_OK) { toast_status(c, st); return; }
+            st = edit_form_insert(c->song, c->form_cursor, (size_t)n, sec_idx);
+            if (st != EDIT_OK) { toast_status(c, st); return; }
+            c->sec_cursor = (int16_t)n;
+            c->sec_pat = -1;
+            done(c, EDIT_OK);
+        } else {
+            c->sec_cursor = (int16_t)clampi(next, 0, n - 1);
+            c->sec_pat = -1;
+            body(c);
+        }
+    } else if (k == 1) {
+        /* K2: ROLE — select role part. */
+        c->role_cursor = (uint8_t)clampi((int)c->role_cursor + d, 0, EDIT_ROLE_COUNT - 1);
+        c->sec_pat = -1;
+        body(c);
+    } else if (k == 2) {
+        /* K3: PATTERN — cycle the pattern tile in the selected role part. */
+        if (c->sec_cursor < 0) { toast(c, "NO SECTION"); return; }
+        const bax_form_t *f = &s->forms[c->form_cursor];
+        const char *sn = f->section_names[c->sec_cursor];
+        const bax_section_t *sec = bax_song_find_section(s, sn);
+        if (!sec) { toast(c, "SECTION NOT FOUND"); return; }
+        size_t sec_idx = (size_t)(sec - s->sections);
+        int pc = edit_section_role_pattern_count(s, sec_idx, c->role_cursor);
+        if (pc == 0 && c->song->pattern_count == 0) { toast(c, "NO PATTERNS"); return; }
+        int next = clampi(c->sec_pat + d, -1, pc);
+        if (next == pc && c->sec_pat == pc - 1 && d > 0) {
+            /* Append a new pattern tile. */
+            size_t pat = c->pat >= 0 ? (size_t)c->pat : 0;
+            edit_status_t st = edit_section_insert_pattern(c->song, sec_idx, c->role_cursor, (size_t)pc, pat);
+            if (st != EDIT_OK) { toast_status(c, st); return; }
+            c->sec_pat = (int16_t)pc;
+            done(c, EDIT_OK);
+        } else if (next >= 0 && next < pc) {
+            /* Cycle the existing tile's pattern. */
+            const bax_section_part_t *part = &sec->parts[c->role_cursor];
+            const char *cur = part->patterns[next];
+            const bax_pattern_t *cp = cur[0] ? bax_song_find_pattern(c->song, cur) : NULL;
+            int cur_idx = cp ? (int)(cp - c->song->patterns) : 0;
+            int new_idx = clampi(cur_idx + d, 0, (int)c->song->pattern_count - 1);
+            if (new_idx != cur_idx) {
+                done(c, edit_section_set_pattern(c->song, sec_idx, c->role_cursor, (size_t)next, (size_t)new_idx));
+            }
+            c->sec_pat = (int16_t)next;
+            body(c);
+        } else {
+            c->sec_pat = (int16_t)clampi(next, -1, pc - 1);
+            body(c);
+        }
+    } else {
+        /* K4: INSTRUMENT for the selected role's channel (auto-form inst list). */
+        if (s->instrument_count == 0) { toast(c, "NO INSTRUMENT"); return; }
+        if (!s->channel_auto_form) { toast(c, "K4: UNUSED HERE"); return; }
+        int cur = edit_auto_form_inst_index(s, c->role_cursor);
+        int next = clampi((cur < 0 ? 0 : cur) + d, 0, (int)s->instrument_count - 1);
+        if (next == cur) return;
+        done(c, edit_auto_form_set_inst(c->song, c->role_cursor, s->instruments[next].name));
     }
 }
 
+/* EDIT + K4: the instrument the note at the cursor sounds with (an `inst <name>`
+ * switch in front of it). Cycles the song's instruments, then "(default)". */
+static void pattern_inst_knob(composer_t *c, int d) {
+    const bax_song_t *s = c->song;
+    if (!need_pattern(c)) return;
+    step_cell_t cell;
+    int has;
+    cursor_cell(c, &cell, &has);
+    if (!has) { toast(c, "STEP IS NOT A NOTE"); return; }
+    if (cell.kind == STEP_CONT) { toast_status(c, EDIT_INSIDE_NOTE); return; }
+    if (s->instrument_count == 0) { toast(c, "NO INSTRUMENT IN SONG"); return; }
+    const char *cur_name = edit_pattern_inst_at(&s->patterns[c->pat], c->step);
+    int cur = instrument_index_by_name(s, cur_name);
+    int n = (int)s->instrument_count;
+    int next = clampi(cur + d, -1, n - 1); /* -1 = the channel default */
+    if (next == cur) return;
+    done(c, edit_pattern_set_inst(c->song, (size_t)c->pat, c->step,
+                                  next < 0 ? "" : s->instruments[next].name));
+}
+
 static void pattern_knob(composer_t *c, int k, int d) {
+    if (c->edit_down && k == 2) { modal_open_rename(c); return; }   /* EDIT + K3 */
+    if (c->edit_down && k == 3) { pattern_inst_knob(c, d); return; } /* EDIT + K4 */
     switch (k) {
         case 0: pattern_note_knob(c, d); break;
         case 1: pattern_length_knob(c, d); break;
@@ -318,48 +592,72 @@ static void pattern_knob(composer_t *c, int k, int d) {
     }
 }
 
-static void chain_knob(composer_t *c, int k, int d) {
+static void sequence_knob(composer_t *c, int k, int d) {
     const bax_song_t *s = c->song;
-    size_t seq = 0;
-    edit_status_t st = edit_channel_chain(s, c->channel, &seq);
     if (k == 3) {
         select_channel(c, c->channel + d);
         return;
     }
-    if (k == 2) {
-        if (s->sequence_count == 0) {
-            toast(c, "NO SEQUENCE");
+    if (song_is_structured(c)) {
+        int sec = cur_section_index(c);
+        const bax_section_part_t *part = (sec >= 0) ? cur_role_part(c, c->channel) : NULL;
+        int n = part ? (int)part->pattern_count : 0;
+        if (k == 2) { toast(c, "K3: UNUSED HERE"); return; }
+        if (!part || n == 0) { toast(c, "EMPTY: PRESS SELECT"); return; }
+        if (c->tile >= (uint16_t)n) { toast(c, "NO TILE"); return; }
+        if (k == 0) {
+            const bax_pattern_t *p = bax_song_find_pattern(s, part->patterns[c->tile]);
+            int cur = p ? (int)(p - s->patterns) : 0;
+            int next = clampi(cur + d, 0, (int)s->pattern_count - 1);
+            done(c, edit_section_set_pattern(c->song, (size_t)sec, c->channel, c->tile, (size_t)next));
+        } else {
+            toast(c, "K2: UNUSED HERE");
+        }
+        return;
+    }
+    {
+        size_t seq = 0;
+        edit_status_t st = edit_channel_chain(s, c->channel, &seq);
+        if (k == 2) {
+            if (s->sequence_count == 0) {
+                toast(c, "NO SEQUENCE");
+                return;
+            }
+            int cur = st == EDIT_OK ? (int)seq : 0;
+            int next = clampi(cur + d, 0, (int)s->sequence_count - 1);
+            c->tile = 0;
+            done(c, edit_channel_bind_seq(c->song, c->channel, (size_t)next));
+            clamp_state(c);
             return;
         }
-        int cur = st == EDIT_OK ? (int)seq : 0;
-        int next = clampi(cur + d, 0, (int)s->sequence_count - 1);
-        c->tile = 0;
-        done(c, edit_channel_bind_seq(c->song, c->channel, (size_t)next));
-        clamp_state(c);
-        return;
-    }
-    if (st != EDIT_OK) {
-        toast_status(c, st);
-        return;
-    }
-    const bax_sequence_t *sq = &s->sequences[seq];
-    if (sq->item_count == 0) {
-        toast(c, "EMPTY: PRESS SELECT");
-        return;
-    }
-    const bax_seq_item_t *it = &sq->items[c->tile];
-    if (k == 0) {
-        if (s->pattern_count == 0) {
-            toast(c, "NO PATTERN");
+        if (st != EDIT_OK) {
+            toast_status(c, st);
             return;
         }
-        const bax_pattern_t *p = bax_song_find_pattern(s, it->pattern_name);
-        int cur = p ? (int)(p - s->patterns) : 0;
-        int next = clampi(cur + d, 0, (int)s->pattern_count - 1);
-        done(c, edit_seq_set_pattern(c->song, seq, c->tile, (size_t)next));
-    } else {
-        int oct = clampi(it->oct_offset + d, EDIT_OCT_OFFSET_MIN, EDIT_OCT_OFFSET_MAX);
-        done(c, edit_seq_set_oct(c->song, seq, c->tile, oct));
+        {
+            const bax_sequence_t *sq = &s->sequences[seq];
+            const bax_seq_item_t *it;
+            if (sq->item_count == 0) {
+                toast(c, "EMPTY: PRESS SELECT");
+                return;
+            }
+            it = &sq->items[c->tile];
+            if (k == 0) {
+                if (s->pattern_count == 0) {
+                    toast(c, "NO PATTERN");
+                    return;
+                }
+                {
+                    const bax_pattern_t *p = bax_song_find_pattern(s, it->pattern_name);
+                    int cur = p ? (int)(p - s->patterns) : 0;
+                    int next = clampi(cur + d, 0, (int)s->pattern_count - 1);
+                    done(c, edit_seq_set_pattern(c->song, seq, c->tile, (size_t)next));
+                }
+            } else {
+                int oct = clampi(it->oct_offset + d, EDIT_OCT_OFFSET_MIN, EDIT_OCT_OFFSET_MAX);
+                done(c, edit_seq_set_oct(c->song, seq, c->tile, oct));
+            }
+        }
     }
 }
 
@@ -502,7 +800,7 @@ static void knob(composer_t *c, int k, int d) {
     switch (composer_page(c)) {
         case PG_SONG: song_knob(c, k, d); break;
         case PG_PATTERN: pattern_knob(c, k, d); break;
-        case PG_CHAIN: chain_knob(c, k, d); break;
+        case PG_SEQUENCE: sequence_knob(c, k, d); break;
         case PG_INSTRUMENT: instrument_knob(c, k, d); break;
         case PG_MIX: mix_knob(c, k, d); break;
         case PG_ENV: env_knob(c, k, d); break;
@@ -518,14 +816,44 @@ static void knob(composer_t *c, int k, int d) {
 /* Cursor / page encoders                                                    */
 /* ------------------------------------------------------------------------ */
 
-static void chain_cursor(composer_t *c, int d) {
+static void sequence_cursor(composer_t *c, int d) {
     size_t seq;
-    edit_status_t st = edit_channel_chain(c->song, c->channel, &seq);
+    edit_status_t st;
+    int n;
+    if (song_is_structured(c)) {
+        int sec = cur_section_index(c);
+        const bax_section_part_t *part = (sec >= 0) ? cur_role_part(c, c->channel) : NULL;
+        n = part ? (int)part->pattern_count : 0;
+        if (n == 0) {
+            toast(c, "EMPTY: PRESS SELECT");
+            return;
+        }
+        if (c->edit_down) {
+            /* EDIT + cursor moves the pattern tile within the role part. */
+            int to = clampi((int)c->tile + d, 0, n - 1);
+            if (to != (int)c->tile) {
+                const bax_pattern_t *pp = bax_song_find_pattern(c->song, part->patterns[c->tile]);
+                int pi = pp ? (int)(pp - c->song->patterns) : -1;
+                if (pi >= 0) {
+                    edit_status_t mv = edit_section_remove_pattern(c->song, (size_t)sec, c->channel, c->tile);
+                    if (mv == EDIT_OK)
+                        mv = edit_section_insert_pattern(c->song, (size_t)sec, c->channel, (size_t)to, (size_t)pi);
+                    if (mv == EDIT_OK) c->tile = (uint16_t)to;
+                    done(c, mv);
+                }
+            }
+            return;
+        }
+        c->tile = (uint16_t)clampi((int)c->tile + d, 0, n - 1);
+        body(c);
+        return;
+    }
+    st = edit_channel_chain(c->song, c->channel, &seq);
     if (st != EDIT_OK) {
         toast_status(c, st);
         return;
     }
-    int n = (int)c->song->sequences[seq].item_count;
+    n = (int)c->song->sequences[seq].item_count;
     if (n == 0) {
         toast(c, "EMPTY: PRESS SELECT");
         return;
@@ -547,6 +875,17 @@ static void chain_cursor(composer_t *c, int d) {
 static void cursor_enc(composer_t *c, int d) {
     switch (composer_page(c)) {
         case PG_SONG:
+            if (song_is_structured(c)) {
+                const bax_form_t *f = &c->song->forms[c->form_cursor];
+                int n = (int)f->section_count;
+                if (n == 0) { toast(c, "NO SECTIONS"); break; }
+                c->sec_cursor = (int16_t)clampi(c->sec_cursor + d, 0, n - 1);
+                c->sec_pat = -1;
+                body(c);
+            } else {
+                select_channel(c, c->channel + d);
+            }
+            break;
         case PG_MIX:
             select_channel(c, c->channel + d);
             break;
@@ -554,8 +893,8 @@ static void cursor_enc(composer_t *c, int d) {
         case PG_FX:
             move_step(c, d);
             break;
-        case PG_CHAIN:
-            chain_cursor(c, d);
+        case PG_SEQUENCE:
+            sequence_cursor(c, d);
             break;
         case PG_INSTRUMENT:
             instrument_select_knob(c, d);
@@ -587,13 +926,26 @@ static void page_enc(composer_t *c, int d) {
         case PG_FX:
             move_step(c, d * STEPS_PER_PAGE);
             break;
-        case PG_CHAIN: {
-            size_t seq;
-            if (edit_channel_chain(c->song, c->channel, &seq) != EDIT_OK) break;
-            int n = (int)c->song->sequences[seq].item_count;
-            if (n == 0) break;
-            c->tile = (uint16_t)clampi((int)c->tile + d * CHAIN_TILES_PER_PAGE, 0, n - 1);
-            body(c);
+        case PG_SEQUENCE: {
+            if (song_is_structured(c)) {
+                int sec = cur_section_index(c);
+                const bax_section_part_t *part = (sec >= 0) ? cur_role_part(c, c->channel) : NULL;
+                int n = part ? (int)part->pattern_count : 0;
+                if (n == 0) break;
+                c->tile = (uint16_t)clampi((int)c->tile + d * SEQ_TILES_PER_PAGE, 0, n - 1);
+                body(c);
+                break;
+            }
+            {
+                size_t seq;
+                if (edit_channel_chain(c->song, c->channel, &seq) != EDIT_OK) break;
+                {
+                    int n = (int)c->song->sequences[seq].item_count;
+                    if (n == 0) break;
+                    c->tile = (uint16_t)clampi((int)c->tile + d * SEQ_TILES_PER_PAGE, 0, n - 1);
+                    body(c);
+                }
+            }
             break;
         }
         default:
@@ -603,6 +955,7 @@ static void page_enc(composer_t *c, int d) {
 
 void composer_encoder(composer_t *c, ctl_encoder_t e, int delta) {
     if (delta == 0 || (unsigned)e >= (unsigned)ENC_COUNT) return;
+    if (c->modal) { modal_encoder(c, e, delta); return; }
     if (c->nav.help) return;
     page_t page = composer_page(c);
     ctl_control_t ctl = { CTL_ENCODER, (uint8_t)e };
@@ -662,11 +1015,32 @@ static void composer_new_song(composer_t *c) {
 static void select_button(composer_t *c) {
     switch (composer_page(c)) {
         case PG_SONG: {
-            int p = edit_channel_first_pattern(c->song, c->channel);
-            if (p >= 0) c->pat = (int16_t)p;
-            c->step = 0;
-            nav_goto(&c->nav, SCREEN_PATTERN);
-            c->redraw |= CW_ALL;
+            if (song_is_structured(c)) {
+                /* Open the selected pattern tile in the Pattern screen. */
+                const bax_section_t *sec = bax_song_find_section(c->song,
+                    c->song->forms[c->form_cursor].section_names[c->sec_cursor]);
+                if (sec && c->sec_pat >= 0) {
+                    const char *pn = sec->parts[c->role_cursor].patterns[c->sec_pat];
+                    const bax_pattern_t *p = pn[0] ? bax_song_find_pattern(c->song, pn) : NULL;
+                    if (p) c->pat = (int16_t)(p - c->song->patterns);
+                }
+                c->step = 0;
+                nav_goto(&c->nav, SCREEN_PATTERN);
+                c->redraw |= CW_ALL;
+            } else {
+                /* Classic song: offer to make sectional. */
+                edit_status_t st = edit_song_make_sectional(c->song);
+                if (st == EDIT_OK) {
+                    c->form_cursor = 0;
+                    c->sec_cursor = 0;
+                    c->sec_pat = -1;
+                    c->events |= CEV_MODEL_CHANGED;
+                    toast(c, "STRUCTURED: ADD SECTIONS ON K1");
+                    body(c);
+                } else {
+                    toast_status(c, st);
+                }
+            }
             break;
         }
         case PG_PATTERN:
@@ -675,39 +1049,71 @@ static void select_button(composer_t *c) {
                                      : edit_pattern_set_rest(c->song, c->pat, c->step));
             }
             break;
-        case PG_CHAIN: {
+        case PG_SEQUENCE: {
             size_t seq;
-            edit_status_t st = edit_channel_chain(c->song, c->channel, &seq);
+            edit_status_t st;
+            if (song_is_structured(c)) {
+                int sec = cur_section_index(c);
+                const bax_section_part_t *part = (sec >= 0) ? cur_role_part(c, c->channel) : NULL;
+                int n = part ? (int)part->pattern_count : 0;
+                if (sec < 0) { toast(c, "NO SECTION"); break; }
+                if (c->edit_down) {
+                    if (n == 0) { toast(c, "EMPTY: NOTHING TO REMOVE"); break; }
+                    done(c, edit_section_remove_pattern(c->song, (size_t)sec, c->channel, c->tile));
+                    clamp_state(c);
+                    break;
+                }
+                if (c->song->pattern_count == 0) { toast(c, "NO PATTERN"); break; }
+                {
+                    size_t pat = c->pat >= 0 ? (size_t)c->pat : 0;
+                    size_t pos = (size_t)n;
+                    if (n > 0 && (int)c->tile < n) {
+                        const bax_pattern_t *p = bax_song_find_pattern(c->song, part->patterns[c->tile]);
+                        size_t cur = p ? (size_t)(p - c->song->patterns) : 0;
+                        pat = (cur + 1) % c->song->pattern_count;
+                        pos = (size_t)c->tile + 1;
+                    }
+                    st = edit_section_insert_pattern(c->song, (size_t)sec, c->channel, pos, pat);
+                    if (st == EDIT_OK) c->tile = (uint16_t)pos;
+                    done(c, st);
+                }
+                break;
+            }
+            st = edit_channel_chain(c->song, c->channel, &seq);
             if (st != EDIT_OK) {
                 toast_status(c, st);
                 break;
             }
-            const bax_sequence_t *sq = &c->song->sequences[seq];
-            if (c->edit_down) {
-                if (sq->item_count == 0) {
-                    toast(c, "EMPTY: NOTHING TO REMOVE");
+            {
+                const bax_sequence_t *sq = &c->song->sequences[seq];
+                if (c->edit_down) {
+                    if (sq->item_count == 0) {
+                        toast(c, "EMPTY: NOTHING TO REMOVE");
+                        break;
+                    }
+                    done(c, edit_seq_remove(c->song, seq, c->tile));
+                    clamp_state(c);
                     break;
                 }
-                done(c, edit_seq_remove(c->song, seq, c->tile));
-                clamp_state(c);
-                break;
+                if (c->song->pattern_count == 0) {
+                    toast(c, "NO PATTERN");
+                    break;
+                }
+                {
+                    size_t pat = c->pat >= 0 ? (size_t)c->pat : 0;
+                    size_t pos = 0;
+                    if (sq->item_count > 0) {
+                        /* Add the NEXT pattern after the cursor (distinct, not a duplicate). */
+                        const bax_pattern_t *p = bax_song_find_pattern(c->song, sq->items[c->tile].pattern_name);
+                        size_t cur = p ? (size_t)(p - c->song->patterns) : 0;
+                        pat = (cur + 1) % c->song->pattern_count;
+                        pos = (size_t)c->tile + 1;
+                    }
+                    st = edit_seq_insert(c->song, seq, pos, pat);
+                    if (st == EDIT_OK) c->tile = (uint16_t)pos;
+                    done(c, st);
+                }
             }
-            if (c->song->pattern_count == 0) {
-                toast(c, "NO PATTERN");
-                break;
-            }
-            size_t pat = c->pat >= 0 ? (size_t)c->pat : 0;
-            size_t pos = 0;
-            if (sq->item_count > 0) {
-                /* Add the NEXT pattern after the cursor (distinct, not a duplicate). */
-                const bax_pattern_t *p = bax_song_find_pattern(c->song, sq->items[c->tile].pattern_name);
-                size_t cur = p ? (size_t)(p - c->song->patterns) : 0;
-                pat = (cur + 1) % c->song->pattern_count;
-                pos = (size_t)c->tile + 1;
-            }
-            st = edit_seq_insert(c->song, seq, pos, pat);
-            if (st == EDIT_OK) c->tile = (uint16_t)pos;
-            done(c, st);
             break;
         }
         case PG_INSTRUMENT:
@@ -783,6 +1189,7 @@ static void select_button(composer_t *c) {
 
 void composer_button(composer_t *c, ctl_button_t b, int pressed, uint32_t now_ms) {
     c->now = now_ms;
+    if (c->modal) { modal_button(c, b, pressed); return; }
     if (b == BTN_HOME) {
         if (pressed) {
             nav_home_press(&c->nav, now_ms);
@@ -831,6 +1238,12 @@ void composer_button(composer_t *c, ctl_button_t b, int pressed, uint32_t now_ms
             break;
         }
         case BTN_PLAY:
+            /* On the Pattern screen PLAY auditions just that pattern. */
+            if (composer_page(c) == PG_PATTERN) {
+                c->solo = c->solo ? 0 : 1;
+                toast(c, c->solo ? "PLAY: THIS PATTERN" : "PLAY: WHOLE SONG");
+                c->redraw |= CW_STATUS;
+            }
             c->events |= CEV_PLAY_TOGGLE;
             break;
         case BTN_REC:
@@ -863,17 +1276,45 @@ void composer_raw_button(composer_t *c, int raw_id, int pressed, uint32_t now_ms
 /* Note keys                                                                 */
 /* ------------------------------------------------------------------------ */
 
+/* The instrument a struck key should sound. Priority: the note's own `inst`
+ * switch at the cursor, then the hit under the cursor, then the page's selected
+ * instrument or the channel default, then any instrument in the song — a key
+ * press must never be silent just because the channel has no default. */
+static int audition_inst_index(const composer_t *c) {
+    const bax_song_t *s = c->song;
+    page_t page = composer_page(c);
+    if (s->instrument_count == 0) return -1;
+    if (page == PG_INSTRUMENT || page == PG_ENV || page == PG_LFO || page == PG_ARP) {
+        if (c->inst >= 0 && (size_t)c->inst < s->instrument_count) return c->inst;
+    }
+    if (page == PG_PATTERN && c->pat >= 0) {
+        const bax_pattern_t *p = &s->patterns[c->pat];
+        step_cell_t cell;
+        int has;
+        cursor_cell(c, &cell, &has);
+        if (has && cell.kind == STEP_HIT) {
+            int hit = instrument_index_by_name(s, p->tokens[cell.tok].text);
+            if (hit >= 0) return hit;
+        }
+        int own = instrument_index_by_name(s, edit_pattern_inst_at(p, c->step));
+        if (own >= 0) return own;
+    }
+    int chan = edit_channel_inst_index(s, c->channel);
+    if (chan >= 0) return chan;
+    if (c->inst >= 0 && (size_t)c->inst < s->instrument_count) return c->inst;
+    return 0;
+}
+
 void composer_note_key(composer_t *c, int key_index, int pressed) {
     if (key_index < 0 || key_index >= CTL_NOTE_KEYS) return;
     if (!pressed) {
         c->events |= CEV_AUDITION_OFF;
         return;
     }
-    if (c->nav.help) return;
+    if (c->nav.help || c->modal) return;
     int midi = steps_key_midi(key_index, c->octave);
     page_t page = composer_page(c);
-    bool inst_page = page == PG_INSTRUMENT || page == PG_ENV;
-    int inst = inst_page ? c->inst : edit_channel_inst_index(c->song, c->channel);
+    int inst = audition_inst_index(c); /* before the cursor moves on */
     if (page == PG_PATTERN && c->pat >= 0) {
         /* The pattern's own channel is whichever channel is selected. */
         edit_status_t st = edit_pattern_set_note(c->song, c->pat, c->step, midi);
@@ -893,7 +1334,7 @@ void composer_note_key(composer_t *c, int key_index, int pressed) {
         c->audition_inst = inst;
         c->events |= CEV_AUDITION_ON;
     } else {
-        toast(c, "NO INSTRUMENT");
+        toast(c, "SONG HAS NO INSTRUMENT");
     }
     clamp_state(c);
 }
@@ -911,6 +1352,10 @@ void composer_init(composer_t *c, bax_song_t *song) {
     c->inst = -1;
     c->vib_eff = -1;
     c->arp_eff = -1;
+    c->form_cursor = -1;
+    c->sec_cursor = -1;
+    c->role_cursor = 0;
+    c->sec_pat = -1;
     c->master = 255;
     int p = edit_channel_first_pattern(song, 0);
     if (p >= 0) c->pat = (int16_t)p;
@@ -922,7 +1367,7 @@ void composer_init(composer_t *c, bax_song_t *song) {
 
 void composer_tick(composer_t *c, uint32_t now_ms) {
     c->now = now_ms;
-    if (nav_tick(&c->nav, now_ms)) c->redraw |= CW_ALL;
+    if (!c->modal && nav_tick(&c->nav, now_ms)) c->redraw |= CW_ALL;
     if (c->toast_on && (uint32_t)(now_ms - c->toast_at) >= COMPOSER_TOAST_MS) {
         c->toast_on = 0;
         c->redraw |= CW_TOAST;
@@ -971,6 +1416,22 @@ uint8_t composer_take_events(composer_t *c) {
     uint8_t e = c->events;
     c->events = 0;
     return e;
+}
+
+int composer_modal(const composer_t *c) {
+    return (int)c->modal;
+}
+
+const char *composer_modal_text(const composer_t *c) {
+    return c->modal_name;
+}
+
+int composer_modal_caret(const composer_t *c) {
+    return (int)c->modal_caret;
+}
+
+int composer_pattern_solo(const composer_t *c) {
+    return (c->solo && composer_page(c) == PG_PATTERN) ? 1 : 0;
 }
 
 const char *composer_toast(const composer_t *c, uint32_t now_ms) {

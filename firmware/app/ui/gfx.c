@@ -18,6 +18,7 @@
 
 #include "gfx.h"
 #include "glyphs.h"
+#include "canvas.h"
 
 /* RGB565, then byte-swapped for the wire. */
 #define SWAP16(x) ((uint16_t)((((x) >> 8) | ((x) << 8)) & 0xFFFFu))
@@ -175,4 +176,34 @@ int gfx_present(const grid_t *want)
     }
     /* grid_flush is portable and host-tested; here the runs go to the panel. */
     return grid_flush(&shown, want, run_cb, (void *)0);
+}
+
+/* ---- Pixel canvas (feature 005 D9) ---- */
+
+/* One byte-swapped scanline for the canvas blit. */
+static uint16_t cv_row[CANVAS_W];
+
+/* Send each dirty rect of the canvas to the panel and clear the dirty list.
+ * Returns the number of pixels sent. Main loop only. */
+int gfx_present_canvas(canvas_t *cv)
+{
+    int i, y, total = 0;
+    for (i = 0; i < cv->dirty_count; i++) {
+        const canvas_rect_t *r = &cv->dirty[i];
+        uint32_t x = (uint32_t)r->x, y0 = (uint32_t)r->y;
+        uint32_t w = (uint32_t)r->w, h = (uint32_t)r->h;
+        lcd_window(x, y0, w, h);
+        for (y = 0; y < (int)h; y++) {
+            const uint16_t *src = &cv->pixels[(y0 + (uint32_t)y) * CANVAS_W + x];
+            uint32_t o = 0, px;
+            for (px = 0; px < w; px++)
+                cv_row[o++] = SWAP16(src[px]);
+            fm1_lcd_send_data(cv_row, w * 2u);
+            fm1_lcd_wait();
+            fm1_lcd_deselect();
+        }
+        total += (int)(w * h);
+    }
+    canvas_clear_dirty(cv);
+    return total;
 }

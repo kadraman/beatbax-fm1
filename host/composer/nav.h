@@ -15,9 +15,9 @@
  */
 
 /*
- * Composer navigation state machine (feature 005, decision D1).
+ * Composer navigation state machine (features 005 / 012).
  *
- *   - Song is home. SEQ cycles Song -> Pattern -> Chain -> Instrument -> Mix -> Song.
+ *   - Song is home. SEQ cycles Song -> Sequence -> Pattern -> Instrument -> Mix -> Song.
  *   - The parameter buttons (ENV, LFO, FX, ARP, GLO) open a detail page on top
  *     of the current screen.
  *   - HOME backs out one level: detail page -> its screen -> Song. On Song it
@@ -40,8 +40,8 @@ extern "C" {
 
 typedef enum {
     SCREEN_SONG = 0,
+    SCREEN_SEQUENCE,   /* shared vocabulary: Sequence page */
     SCREEN_PATTERN,
-    SCREEN_CHAIN,
     SCREEN_INSTRUMENT,
     SCREEN_MIX,
     SCREEN_COUNT
@@ -51,8 +51,8 @@ typedef enum {
  * screen); the rest are detail pages opened by the parameter buttons. */
 typedef enum {
     PG_SONG = 0,
+    PG_SEQUENCE,  /* shared vocabulary: Sequence page */
     PG_PATTERN,
-    PG_CHAIN,
     PG_INSTRUMENT,
     PG_MIX,
     PG_ENV,       /* ENV: envelope page (wave drawing on a wave instrument) */

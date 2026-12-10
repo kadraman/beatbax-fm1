@@ -42,6 +42,13 @@ static const char *const k_status_text[EDIT_STATUS_COUNT] = {
     "CHANNEL HAS NO SEQUENCE",       /* EDIT_NO_SEQUENCE */
     "SCALE NOT EDITABLE HERE",       /* EDIT_SCALE_UNKNOWN */
     "EFFECT PARAMS NOT EDITABLE",    /* EDIT_EFFECT_PARAMS */
+    "NOT A STRUCTURED SONG",         /* EDIT_NOT_SECTIONAL */
+    "SECTION HAS NON-DEFAULT ROLES", /* EDIT_SECTION_SHAPE */
+    "FORM MODIFIERS NOT EDITABLE",   /* EDIT_FORM_MODS */
+    "SONG HAS NO FORM",              /* EDIT_NO_FORM */
+    "SONG HAS NO SECTIONS",          /* EDIT_NO_SECTION */
+    "NAME: A-Z 0-9 _ ONLY",          /* EDIT_NAME_SHAPE */
+    "NAME ALREADY IN USE",           /* EDIT_NAME_TAKEN */
 };
 
 const char *edit_status_text(edit_status_t status) {
@@ -909,6 +916,156 @@ edit_status_t edit_pattern_set_effect(bax_song_t *song, size_t pat_idx, size_t s
     return EDIT_OK;
 }
 
+/* The `inst X` switch that applies to the head token at `head`: a zero-advance
+ * INLINE_INST token in the run of switches immediately before it. Returns its
+ * index, or pat->token_count when the head has no explicit switch. */
+static size_t inst_switch_before(const bax_pattern_t *pat, size_t head) {
+    size_t j = head;
+    while (j > 0 && steps_token_advance(&pat->tokens[j - 1]) == 0) {
+        if (pat->tokens[j - 1].kind == BAX_TOKEN_INLINE_INST) return j - 1;
+        j--;
+    }
+    return pat->token_count;
+}
+
+/* Write an `inst <name>` switch token (zero advance: it applies to the step). */
+static void make_inst_switch(bax_pat_token_t *t, const char *name) {
+    memset(t, 0, sizeof(*t));
+    t->kind = BAX_TOKEN_INLINE_INST;
+    t->semitone = -1;
+    t->octave = -1;
+    copy_str(t->text, sizeof(t->text), "inst ");
+    copy_str(t->text + 5, sizeof(t->text) - 5, name);
+}
+
+/* Set (or clear, with an empty name) the note's own instrument switch. The
+ * switch is written as `inst <name>` before the head token, which is exactly
+ * what the parser produces for a hand-written song. */
+edit_status_t edit_pattern_set_inst(bax_song_t *song, size_t pat_idx, size_t step, const char *name) {
+    edit_status_t st;
+    bax_pattern_t *pat = pat_ready(song, pat_idx, &st);
+    if (!pat) return st;
+    loc_t l;
+    locate(pat, step, &l);
+    if (!l.found) return EDIT_RANGE;
+    if (l.inside) return EDIT_INSIDE_NOTE;
+    size_t at = inst_switch_before(pat, l.tok);
+    int clear = !name || name[0] == '\0';
+    if (!clear) {
+        if (strlen(name) >= BAX_MAX_NAME_LEN) return EDIT_RANGE;
+        if (!bax_song_find_instrument(song, name)) return EDIT_NOT_FOUND;
+    }
+    if (clear) {
+        if (at < pat->token_count) {
+            tok_remove(pat, at);
+            pat_touch(pat);
+        }
+        return EDIT_OK;
+    }
+    if (at < pat->token_count) {
+        make_inst_switch(&pat->tokens[at], name);
+    } else {
+        if (!tok_reserve(pat, 1)) return EDIT_NOMEM;
+        tok_insert_gap(pat, l.tok, 1);
+        make_inst_switch(&pat->tokens[l.tok], name);
+    }
+    pat_touch(pat);
+    return EDIT_OK;
+}
+
+/* The instrument switch in force at `step` ("" for the channel default). */
+const char *edit_pattern_inst_at(const bax_pattern_t *pat, size_t step) {
+    if (!pat) return "";
+    loc_t l;
+    locate(pat, step, &l);
+    if (!l.found) return "";
+    size_t at = inst_switch_before(pat, l.tok);
+    if (at >= pat->token_count) return "";
+    const char *text = pat->tokens[at].text;
+    return strncmp(text, "inst ", 5) == 0 ? text + 5 : text;
+}
+
+/* A pattern name the language accepts: identifier characters, not starting with
+ * a digit (that would read as a number) and not a note name ("e1"). */
+static bool pattern_name_ok(const char *name) {
+    char probe[BAX_MAX_NAME_LEN];
+    size_t n;
+    if (!name || !name[0] || strlen(name) >= BAX_MAX_NAME_LEN) return false;
+    if (name[0] >= '0' && name[0] <= '9') return false;
+    if (!is_ident(name)) return false;
+    /* The tokenizer folds note letters to upper case, so probe it that way. */
+    n = strlen(name);
+    memcpy(probe, name, n + 1);
+    if (probe[0] >= 'a' && probe[0] <= 'z') probe[0] = (char)(probe[0] - 'a' + 'A');
+    if (steps_parse_note(probe, NULL)) return false;
+    return true;
+}
+
+/* Replace a heap-allocated name slot, keeping the old string valid on OOM. */
+static bool name_replace(char **slot, const char *name) {
+    char *dup = bax_strdup(name);
+    if (!dup) return false;
+    if (*slot) bax_free(*slot);
+    *slot = dup;
+    return true;
+}
+
+/* Rewrite `<old>` (with its `:mods` / `*n` suffix) in a channel reference. */
+static bool ref_rename(char **slot, const char *old_name, const char *new_name) {
+    const char *r = *slot;
+    size_t n = strlen(old_name);
+    if (strncmp(r, old_name, n) != 0) return true;
+    if (r[n] != '\0' && r[n] != ':' && r[n] != '*') return true;
+    char buf[BAX_MAX_STR_LEN];
+    copy_str(buf, sizeof(buf), new_name);
+    size_t len = strlen(buf);
+    copy_str(buf + len, sizeof(buf) - len, r + n);
+    return name_replace(slot, buf);
+}
+
+/* Rename a pattern everywhere the model refers to it by name: sequences (which
+ * drop their preserved raw text so the writer regenerates the item), section
+ * role parts, and `channel N => pat <refs>`. */
+edit_status_t edit_pattern_rename(bax_song_t *song, size_t pat_idx, const char *name) {
+    if (!song || pat_idx >= song->pattern_count) return EDIT_RANGE;
+    if (!pattern_name_ok(name)) return EDIT_NAME_SHAPE;
+    bax_pattern_t *pat = &song->patterns[pat_idx];
+    if (strcmp(pat->name, name) == 0) return EDIT_OK;
+    if (bax_song_find_pattern(song, name)) return EDIT_NAME_TAKEN;
+
+    char old_name[BAX_MAX_NAME_LEN];
+    copy_str(old_name, sizeof(old_name), pat->name);
+
+    for (size_t i = 0; i < song->sequence_count; i++) {
+        bax_sequence_t *sq = &song->sequences[i];
+        for (size_t j = 0; j < sq->item_count; j++) {
+            bax_seq_item_t *it = &sq->items[j];
+            if (strcmp(it->pattern_name, old_name) != 0) continue;
+            copy_str(it->pattern_name, sizeof(it->pattern_name), name);
+            it->raw[0] = '\0'; /* the writer regenerates the item text */
+        }
+    }
+    for (size_t i = 0; i < song->section_count; i++) {
+        bax_section_t *sec = &song->sections[i];
+        for (size_t p = 0; p < sec->part_count; p++) {
+            bax_section_part_t *part = &sec->parts[p];
+            for (size_t j = 0; j < part->pattern_count; j++) {
+                if (strcmp(part->patterns[j], old_name) != 0) continue;
+                if (!name_replace(&part->patterns[j], name)) return EDIT_NOMEM;
+            }
+        }
+    }
+    for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        bax_channel_t *chan = &song->channels[ch];
+        if (!chan->ref_is_pat) continue;
+        for (size_t i = 0; i < chan->ref_count; i++) {
+            if (!ref_rename(&chan->ref_names[i], old_name, name)) return EDIT_NOMEM;
+        }
+    }
+    copy_str(pat->name, sizeof(pat->name), name);
+    return EDIT_OK;
+}
+
 edit_status_t edit_pattern_nudge(bax_song_t *song, size_t pat_idx, size_t step, int semitones) {
     loc_t l;
     edit_status_t st = head_at(song, pat_idx, step, &l);
@@ -1110,8 +1267,358 @@ int edit_channel_first_pattern(const bax_song_t *song, int ch) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Mix                                                                       */
+/* Song structure (feature 012): sections + forms                            */
 /* ------------------------------------------------------------------------ */
+
+const char *const edit_role_names[EDIT_ROLE_COUNT] = {
+    "mel", "harm", "bass", "perc"
+};
+
+static bool song_is_classic(const bax_song_t *song) {
+    if (song->section_count > 0 || song->form_count > 0) return false;
+    if (song->channel_auto_form) return false;
+    for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        if (song->channels[ch].role[0] != '\0') return false;
+    }
+    return true;
+}
+
+edit_status_t edit_song_editable(const bax_song_t *song) {
+    if (song_is_classic(song)) return EDIT_OK;
+    if (song->form_count == 0) return EDIT_NO_FORM;
+    if (song->section_count == 0) return EDIT_NO_SECTION;
+    for (size_t s = 0; s < song->section_count; s++) {
+        const bax_section_t *sec = &song->sections[s];
+        for (size_t p = 0; p < sec->part_count; p++) {
+            if (strcmp(sec->parts[p].part_name, edit_role_names[p]) != 0)
+                return EDIT_SECTION_SHAPE;
+        }
+    }
+    if (!song->channel_auto_form) {
+        for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+            if (song->channels[ch].role[0] != '\0')
+                return EDIT_SECTION_SHAPE;
+        }
+    }
+    return EDIT_OK;
+}
+
+edit_status_t edit_song_make_sectional(bax_song_t *song) {
+    if (!song_is_classic(song)) return EDIT_SECTION_SHAPE;
+    size_t sec_idx;
+    edit_status_t st = edit_section_new(song, &sec_idx);
+    if (st != EDIT_OK) return st;
+    bax_section_t *sec = &song->sections[sec_idx];
+    for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        size_t seq_idx;
+        if (edit_channel_chain(song, ch, &seq_idx) != EDIT_OK) continue;
+        const bax_sequence_t *sq = &song->sequences[seq_idx];
+        bax_section_part_t *part = &sec->parts[ch];
+        copy_str(part->part_name, sizeof(part->part_name), edit_role_names[ch]);
+        for (size_t i = 0; i < sq->item_count; i++) {
+            const char *pn = sq->items[i].pattern_name;
+            if (!pn[0]) continue;
+            if (part->pattern_count >= part->pattern_capacity) {
+                size_t cap = part->pattern_capacity ? part->pattern_capacity * 2 : 8;
+                char **n = (char **)bax_realloc(part->patterns, cap * sizeof(char *));
+                if (!n) return EDIT_NOMEM;
+                part->patterns = n;
+                part->pattern_capacity = cap;
+            }
+            size_t pnlen = strlen(pn);
+            char *copy = (char *)bax_malloc(pnlen + 1);
+            if (!copy) return EDIT_NOMEM;
+            memcpy(copy, pn, pnlen + 1);
+            part->patterns[part->pattern_count++] = copy;
+        }
+        sec->part_count = (size_t)(ch + 1 > (int)sec->part_count ? ch + 1 : (int)sec->part_count);
+    }
+    size_t form_idx;
+    st = edit_form_new(song, &form_idx);
+    if (st != EDIT_OK) return st;
+    st = edit_form_insert(song, form_idx, 0, sec_idx);
+    if (st != EDIT_OK) return st;
+    st = edit_auto_form_set(song, form_idx);
+    return st;
+}
+
+static int role_part_index(const bax_section_t *sec, int role) {
+    for (size_t i = 0; i < sec->part_count; i++) {
+        if (strcmp(sec->parts[i].part_name, edit_role_names[role]) == 0)
+            return (int)i;
+    }
+    return -1;
+}
+
+static bax_section_part_t *role_part(bax_section_t *sec, int role) {
+    int i = role_part_index(sec, role);
+    if (i >= 0) return &sec->parts[i];
+    if (sec->part_count >= BAX_MAX_CHANNELS) return NULL;
+    size_t p = sec->part_count;
+    memset(&sec->parts[p], 0, sizeof(sec->parts[p]));
+    copy_str(sec->parts[p].part_name, sizeof(sec->parts[p].part_name), edit_role_names[role]);
+    sec->part_count++;
+    return &sec->parts[p];
+}
+
+edit_status_t edit_section_new(bax_song_t *song, size_t *idx_out) {
+    char name[BAX_MAX_NAME_LEN];
+    for (int n = (int)song->section_count + 1; n < 10000; n++) {
+        bax_snprintf(name, sizeof(name), "section%d", n);
+        if (!bax_song_find_section(song, name)) break;
+    }
+    bax_section_t *sec = bax_song_add_section(song, name);
+    if (!sec) return EDIT_NOMEM;
+    for (int r = 0; r < BAX_MAX_CHANNELS; r++) {
+        memset(&sec->parts[r], 0, sizeof(sec->parts[r]));
+        copy_str(sec->parts[r].part_name, sizeof(sec->parts[r].part_name), edit_role_names[r]);
+    }
+    sec->part_count = BAX_MAX_CHANNELS;
+    if (idx_out) *idx_out = song->section_count - 1;
+    return EDIT_OK;
+}
+
+edit_status_t edit_section_remove(bax_song_t *song, size_t sec) {
+    if (sec >= song->section_count) return EDIT_NOT_FOUND;
+    for (size_t p = 0; p < song->sections[sec].part_count; p++) {
+        bax_section_part_t *part = &song->sections[sec].parts[p];
+        for (size_t i = 0; i < part->pattern_count; i++) bax_free(part->patterns[i]);
+        bax_free(part->patterns);
+    }
+    for (size_t i = sec; i + 1 < song->section_count; i++)
+        song->sections[i] = song->sections[i + 1];
+    song->section_count--;
+    return EDIT_OK;
+}
+
+static edit_status_t part_insert(bax_section_t *sec, int role, size_t pos,
+                                  size_t pat, const bax_song_t *song) {
+    if (role < 0 || role >= EDIT_ROLE_COUNT) return EDIT_RANGE;
+    if (pat >= song->pattern_count) return EDIT_NOT_FOUND;
+    bax_section_part_t *part = role_part(sec, role);
+    if (!part) return EDIT_NOMEM;
+    if (pos > part->pattern_count) return EDIT_RANGE;
+    if (part->pattern_count >= part->pattern_capacity) {
+        size_t cap = part->pattern_capacity ? part->pattern_capacity * 2 : 8;
+        char **n = (char **)bax_realloc(part->patterns, cap * sizeof(char *));
+        if (!n) return EDIT_NOMEM;
+        part->patterns = n;
+        part->pattern_capacity = cap;
+    }
+    for (size_t i = part->pattern_count; i > pos; i--)
+        part->patterns[i] = part->patterns[i - 1];
+    const char *pn = song->patterns[pat].name;
+    size_t pnlen = strlen(pn);
+    char *copy = (char *)bax_malloc(pnlen + 1);
+    if (!copy) return EDIT_NOMEM;
+    memcpy(copy, pn, pnlen + 1);
+    part->patterns[pos] = copy;
+    part->pattern_count++;
+    return EDIT_OK;
+}
+
+edit_status_t edit_section_insert_pattern(bax_song_t *song, size_t sec, int role, size_t pos, size_t pat) {
+    if (sec >= song->section_count) return EDIT_NOT_FOUND;
+    return part_insert(&song->sections[sec], role, pos, pat, song);
+}
+
+edit_status_t edit_section_remove_pattern(bax_song_t *song, size_t sec, int role, size_t pos) {
+    if (sec >= song->section_count) return EDIT_NOT_FOUND;
+    bax_section_t *secp = &song->sections[sec];
+    int ri = role_part_index(secp, role);
+    if (ri < 0) return EDIT_NOT_FOUND;
+    bax_section_part_t *part = &secp->parts[ri];
+    if (pos >= part->pattern_count) return EDIT_RANGE;
+    bax_free(part->patterns[pos]);
+    for (size_t i = pos; i + 1 < part->pattern_count; i++)
+        part->patterns[i] = part->patterns[i + 1];
+    part->pattern_count--;
+    return EDIT_OK;
+}
+
+edit_status_t edit_section_set_pattern(bax_song_t *song, size_t sec, int role, size_t pos, size_t pat) {
+    if (sec >= song->section_count) return EDIT_NOT_FOUND;
+    if (pat >= song->pattern_count) return EDIT_NOT_FOUND;
+    bax_section_t *secp = &song->sections[sec];
+    int ri = role_part_index(secp, role);
+    if (ri < 0) return EDIT_NOT_FOUND;
+    bax_section_part_t *part = &secp->parts[ri];
+    if (pos >= part->pattern_count) return EDIT_RANGE;
+    const char *pn = song->patterns[pat].name;
+    size_t pnlen = strlen(pn);
+    char *copy = (char *)bax_malloc(pnlen + 1);
+    if (!copy) return EDIT_NOMEM;
+    memcpy(copy, pn, pnlen + 1);
+    bax_free(part->patterns[pos]);
+    part->patterns[pos] = copy;
+    return EDIT_OK;
+}
+
+edit_status_t edit_form_new(bax_song_t *song, size_t *idx_out) {
+    char name[BAX_MAX_NAME_LEN];
+    for (int n = (int)song->form_count + 1; n < 10000; n++) {
+        bax_snprintf(name, sizeof(name), "f%d", n);
+        if (!bax_song_find_form(song, name)) break;
+    }
+    if (!bax_song_add_form(song, name)) return EDIT_NOMEM;
+    if (idx_out) *idx_out = song->form_count - 1;
+    return EDIT_OK;
+}
+
+edit_status_t edit_form_insert(bax_song_t *song, size_t form, size_t pos, size_t sec) {
+    if (form >= song->form_count) return EDIT_NOT_FOUND;
+    if (sec >= song->section_count) return EDIT_NOT_FOUND;
+    bax_form_t *f = &song->forms[form];
+    if (pos > f->section_count) return EDIT_RANGE;
+    if (f->section_count >= f->section_capacity) {
+        size_t cap = f->section_capacity ? f->section_capacity * 2 : 8;
+        char **n = (char **)bax_realloc(f->section_names, cap * sizeof(char *));
+        if (!n) return EDIT_NOMEM;
+        f->section_names = n;
+        f->section_capacity = cap;
+    }
+    for (size_t i = f->section_count; i > pos; i--)
+        f->section_names[i] = f->section_names[i - 1];
+    const char *sn = song->sections[sec].name;
+    size_t snlen = strlen(sn);
+    char *copy = (char *)bax_malloc(snlen + 1);
+    if (!copy) return EDIT_NOMEM;
+    memcpy(copy, sn, snlen + 1);
+    f->section_names[pos] = copy;
+    f->section_count++;
+    return EDIT_OK;
+}
+
+edit_status_t edit_form_remove_at(bax_song_t *song, size_t form, size_t pos) {
+    if (form >= song->form_count) return EDIT_NOT_FOUND;
+    bax_form_t *f = &song->forms[form];
+    if (pos >= f->section_count) return EDIT_RANGE;
+    bax_free(f->section_names[pos]);
+    for (size_t i = pos; i + 1 < f->section_count; i++)
+        f->section_names[i] = f->section_names[i + 1];
+    f->section_count--;
+    return EDIT_OK;
+}
+
+edit_status_t edit_form_move(bax_song_t *song, size_t form, size_t from, size_t to) {
+    if (form >= song->form_count) return EDIT_NOT_FOUND;
+    bax_form_t *f = &song->forms[form];
+    if (from >= f->section_count || to >= f->section_count) return EDIT_RANGE;
+    if (from == to) return EDIT_OK;
+    char *tmp = f->section_names[from];
+    if (from < to) {
+        for (size_t i = from; i < to; i++)
+            f->section_names[i] = f->section_names[i + 1];
+    } else {
+        for (size_t i = from; i > to; i--)
+            f->section_names[i] = f->section_names[i - 1];
+    }
+    f->section_names[to] = tmp;
+    return EDIT_OK;
+}
+
+edit_status_t edit_auto_form_set(bax_song_t *song, size_t form_idx) {
+    if (form_idx >= song->form_count) return EDIT_NOT_FOUND;
+    song->channel_auto_form = true;
+    copy_str(song->auto_form_name, sizeof(song->auto_form_name), song->forms[form_idx].name);
+    char buf[BAX_MAX_STR_LEN];
+    size_t o = 0;
+    for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        if (ch > 0 && o + 1 < sizeof(buf)) buf[o++] = '|';
+        const char *in = song->channels[ch].default_inst[0]
+                         ? song->channels[ch].default_inst
+                         : "lead";
+        size_t inlen = strlen(in);
+        if (o + inlen >= sizeof(buf)) return EDIT_RANGE;
+        memcpy(buf + o, in, inlen);
+        o += inlen;
+    }
+    buf[o] = '\0';
+    copy_str(song->auto_form_inst, sizeof(song->auto_form_inst), buf);
+    /* Clear per-channel inst/refs since channel auto form replaces them. */
+    for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        bax_channel_t *c = &song->channels[ch];
+        c->default_inst[0] = '\0';
+        c->ref_count = 0;
+        c->ref_is_pat = false;
+    }
+    return EDIT_OK;
+}
+
+/* Replace entry `ch` of the structured song's per-channel instrument list
+ * (`channel auto form <f> inst=a|b|c|d`). */
+edit_status_t edit_auto_form_set_inst(bax_song_t *song, int ch, const char *name) {
+    char buf[BAX_MAX_STR_LEN];
+    const char *parts[BAX_MAX_CHANNELS];
+    size_t len[BAX_MAX_CHANNELS];
+    int count = 0;
+    size_t o = 0;
+    if (!song->channel_auto_form) return EDIT_NOT_SECTIONAL;
+    if (ch < 0 || ch >= BAX_MAX_CHANNELS) return EDIT_RANGE;
+    if (!name || !name[0] || strlen(name) >= BAX_MAX_NAME_LEN) return EDIT_RANGE;
+    if (!bax_song_find_instrument(song, name)) return EDIT_NOT_FOUND;
+
+    /* Split the current list (missing entries stay missing). */
+    {
+        const char *p = song->auto_form_inst;
+        while (*p && count < BAX_MAX_CHANNELS) {
+            const char *end = p;
+            while (*end && *end != '|') end++;
+            parts[count] = p;
+            len[count] = (size_t)(end - p);
+            count++;
+            p = (*end == '|') ? end + 1 : end;
+        }
+    }
+    for (int i = 0; i < BAX_MAX_CHANNELS; i++) {
+        const char *src = (i == ch) ? name : ((i < count) ? parts[i] : "");
+        size_t n = (i == ch) ? strlen(name) : ((i < count) ? len[i] : 0);
+        if (i > 0) {
+            if (o + 1 >= sizeof(buf)) return EDIT_RANGE;
+            buf[o++] = '|';
+        }
+        if (o + n >= sizeof(buf)) return EDIT_RANGE;
+        memcpy(buf + o, src, n);
+        o += n;
+    }
+    buf[o] = '\0';
+    copy_str(song->auto_form_inst, sizeof(song->auto_form_inst), buf);
+    return EDIT_OK;
+}
+
+/* Index of the instrument entry for channel `ch` in the auto-form list, or -1. */
+int edit_auto_form_inst_index(const bax_song_t *song, int ch) {
+    const char *p;
+    int i = 0;
+    if (!song->channel_auto_form || ch < 0 || ch >= BAX_MAX_CHANNELS) return -1;
+    p = song->auto_form_inst;
+    for (i = 0; i < BAX_MAX_CHANNELS; i++) {
+        const char *end = p;
+        char name[BAX_MAX_NAME_LEN];
+        size_t n;
+        while (*end && *end != '|') end++;
+        n = (size_t)(end - p);
+        if (n >= sizeof(name)) n = sizeof(name) - 1;
+        memcpy(name, p, n);
+        name[n] = '\0';
+        if (i == ch) {
+            const bax_instrument_t *in = name[0] ? bax_song_find_instrument(song, name) : NULL;
+            return in ? (int)(in - song->instruments) : -1;
+        }
+        if (!*end) break;
+        p = end + 1;
+    }
+    return -1;
+}
+
+int edit_section_role_pattern_count(const bax_song_t *song, size_t sec, int role) {
+    if (sec >= song->section_count || role < 0 || role >= EDIT_ROLE_COUNT) return 0;
+    for (size_t i = 0; i < song->sections[sec].part_count; i++) {
+        if (strcmp(song->sections[sec].parts[i].part_name, edit_role_names[role]) == 0)
+            return (int)song->sections[sec].parts[i].pattern_count;
+    }
+    return 0;
+}
 
 void mix_reset(mix_state_t *mix) {
     mix->mute = 0;

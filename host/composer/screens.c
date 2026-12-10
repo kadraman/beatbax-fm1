@@ -16,6 +16,7 @@
 
 #include "screens.h"
 #include "bax_libc.h"
+#include "canvas.h"
 #include "steps.h"
 
 /* Attribute presets. */
@@ -83,7 +84,31 @@ static const bax_pattern_t *cur_pattern(const composer_t *c) {
     return &c->song->patterns[c->pat];
 }
 
-static const bax_sequence_t *chain_of(const composer_t *c, int ch, edit_status_t *st) {
+static bool song_is_structured(const composer_t *c) {
+    return c->song->form_count > 0 && c->song->section_count > 0 && c->song->channel_auto_form;
+}
+
+/* Current section (structured songs): the one selected on the Song screen. */
+static const bax_section_t *cv_cur_section(const composer_t *c) {
+    const bax_song_t *s = c->song;
+    const bax_form_t *f;
+    if (!song_is_structured(c)) return NULL;
+    if (c->form_cursor < 0 || c->sec_cursor < 0) return NULL;
+    f = &s->forms[c->form_cursor];
+    if ((size_t)c->sec_cursor >= f->section_count) return NULL;
+    return bax_song_find_section(s, f->section_names[c->sec_cursor]);
+}
+
+static const bax_section_part_t *cv_role_part(const bax_section_t *sec, int role) {
+    size_t i;
+    if (!sec || role < 0 || role >= EDIT_ROLE_COUNT) return NULL;
+    for (i = 0; i < sec->part_count; i++)
+        if (strcmp(sec->parts[i].part_name, edit_role_names[role]) == 0)
+            return &sec->parts[i];
+    return NULL;
+}
+
+static const bax_sequence_t *sequence_of(const composer_t *c, int ch, edit_status_t *st) {
     size_t idx = 0;
     edit_status_t s = edit_channel_chain(c->song, ch, &idx);
     if (st) *st = s;
@@ -211,17 +236,34 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
                 if (kind == STEP_NOTE) bax_snprintf(buf, (size_t)cap, "%d", (int)cell.span);
             } else if (k == 2) {
                 bax_snprintf(buf, (size_t)cap, "%s", cur_pattern(c) ? cur_pattern(c)->name : "-");
+            } else if (c->edit_down && cur_pattern(c)) {
+                /* EDIT + K4 shows the note's own instrument switch. */
+                const char *own = edit_pattern_inst_at(cur_pattern(c), c->step);
+                bax_snprintf(buf, (size_t)cap, "%s", own[0] ? own : "DEFAULT");
             } else if (kind == STEP_NOTE) {
                 const char *e = cur_pattern(c)->tokens[cell.tok].effect_name;
                 bax_snprintf(buf, (size_t)cap, "%s", e[0] ? e : "NONE");
             }
             break;
-        case PG_CHAIN: {
+        case PG_SEQUENCE: {
             edit_status_t st;
-            const bax_sequence_t *sq = chain_of(c, c->channel, &st);
+            const bax_sequence_t *sq;
             if (k == 3) {
                 bax_snprintf(buf, (size_t)cap, "CH %d", c->channel + 1);
-            } else if (k == 2) {
+                break;
+            }
+            if (song_is_structured(c)) {
+                const bax_section_t *sec = cv_cur_section(c);
+                const bax_section_part_t *part = cv_role_part(sec, c->channel);
+                int pc = part ? (int)part->pattern_count : 0;
+                if (k == 0 && part && (int)c->tile < pc)
+                    bax_snprintf(buf, (size_t)cap, "%s", part->patterns[c->tile]);
+                else if (k == 2)
+                    bax_snprintf(buf, (size_t)cap, "%s", sec ? sec->name : "-");
+                break;
+            }
+            sq = sequence_of(c, c->channel, &st);
+            if (k == 2) {
                 if (sq) bax_snprintf(buf, (size_t)cap, "%s", sq->name);
             } else if (sq && c->tile < sq->item_count) {
                 const bax_seq_item_t *it = &sq->items[c->tile];
@@ -320,13 +362,18 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
 /* Frame: title, knob strip, message line                                   */
 /* ------------------------------------------------------------------------ */
 
+/* Title bar, cell-grid twin of cv_title(): page name, EDIT, octave, transport.
+ * Same words as the canvas bar (the grid has no shapes, so it is the text-only
+ * view of it that docs/ui/screens.md is generated from). Columns: name 0-9,
+ * EDIT 10-13, octave 14-18, transport 20-23. "OCT" is spelled out because the
+ * font's 'O' and '0' are hard to tell apart at one glyph per cell. */
 static void draw_title(const composer_t *c, grid_t *g, const char *title) {
     grid_fill(g, 0, 0, GRID_COLS, ' ', A_TITLE);
-    grid_field(g, 0, 0, 11, title, A_TITLE);
-    if (c->edit_down) grid_field(g, 11, 0, 4, "EDIT", GRID_ATTR(GC_BLACK, GC_ORANGE));
+    grid_field(g, 0, 0, 10, title, A_TITLE);
+    if (c->edit_down) grid_field(g, 10, 0, 4, "EDIT", GRID_ATTR(GC_BLACK, GC_ORANGE));
     char oct[8];
-    bax_snprintf(oct, sizeof(oct), "O%s%d", c->octave < 0 ? "-" : "+", c->octave < 0 ? -c->octave : c->octave);
-    grid_field(g, 16, 0, 3, oct, A_TITLE);
+    bax_snprintf(oct, sizeof(oct), "OCT%s%d", c->octave < 0 ? "-" : "+", c->octave < 0 ? -c->octave : c->octave);
+    grid_field(g, 14, 0, 5, oct, A_TITLE);
     if (c->playing) grid_field(g, 20, 0, 4, "PLAY", GRID_ATTR(GC_GREEN, GC_BLUE));
     else grid_field(g, 20, 0, 4, "STOP", GRID_ATTR(GC_GREY, GC_BLUE));
 }
@@ -405,17 +452,107 @@ static void draw_wave_graph(const composer_t *c, grid_t *g, int row, const bax_i
 
 static void draw_song(const composer_t *c, grid_t *g) {
     const bax_song_t *s = c->song;
-    char buf[40];
-    bax_snprintf(buf, sizeof(buf), "BPM %d  STEPS/BAR %d", s->bpm, s->steps_per_bar);
-    grid_text(g, 0, 1, buf, A_TEXT);
+    char buf[48];
+    int row = 1;
+
+    if (song_is_structured(c)) {
+        /* Structured song: show form + section role lanes. */
+        const bax_form_t *f = &s->forms[c->form_cursor];
+        bax_snprintf(buf, sizeof(buf), "FORM %s", f->name);
+        grid_field(g, 0, row, 16, buf, A_TEXT);
+        int col = 0;
+        for (size_t i = 0; i < f->section_count && col + 9 < GRID_COLS; i++) {
+            const char *sn = f->section_names[i];
+            char tile[10];
+            size_t snlen = strlen(sn);
+            if (snlen <= 8) {
+                tile[0] = ' ';
+                memcpy(tile + 1, sn, snlen);
+                tile[snlen + 1] = '\0';
+            } else {
+                tile[0] = ' ';
+                memcpy(tile + 1, sn, 7);
+                tile[8] = '.';
+                tile[9] = '\0';
+            }
+            uint8_t attr = (int)i == c->sec_cursor ? A_CURSOR : A_GREY;
+            grid_field(g, col, row, 10, tile, attr);
+            col += 10;
+        }
+        row = 2;
+        if (f->section_count == 0) {
+            grid_field(g, 0, row, GRID_COLS, "NO SECTIONS", A_WARN);
+        } else if (c->sec_cursor >= 0) {
+            const char *sn = f->section_names[c->sec_cursor];
+            const bax_section_t *sec = bax_song_find_section(s, sn);
+            if (sec) {
+                bax_snprintf(buf, sizeof(buf), "  %s:", sn);
+                grid_field(g, 0, row, GRID_COLS, buf, A_GREY);
+            }
+        }
+        row = 3;
+        grid_fill(g, 0, row, GRID_COLS, '-', A_DIM);
+        row++;
+        static const char *const role_labels[4] = { "MEL", "HARM", "BASS", "PERC" };
+        for (int r = 0; r < EDIT_ROLE_COUNT; r++) {
+            int lane_row = row + r * 2;
+            uint8_t la = r == c->role_cursor ? A_CURSOR : A_TEXT;
+            grid_fill(g, 0, lane_row, GRID_COLS, ' ', la);
+            grid_field(g, 0, lane_row, 5, role_labels[r], la);
+            if (c->sec_cursor >= 0) {
+                const char *sn = f->section_names[c->sec_cursor];
+                const bax_section_t *sec = bax_song_find_section(s, sn);
+                if (sec) {
+                    size_t sec_idx = (size_t)(sec - s->sections);
+                    int pc = edit_section_role_pattern_count(s, sec_idx, r);
+                    int tile_col = 6;
+                    for (int p = 0; p < pc && tile_col < GRID_COLS; p++) {
+                        const char *pn = sec->parts[r].patterns[p];
+                        uint8_t pa = (r == c->role_cursor && p == c->sec_pat) ? A_CURSOR : A_VALUE;
+                        size_t pnlen = strlen(pn);
+                        char tile[12];
+                        if (pnlen <= 8) {
+                            memcpy(tile, pn, pnlen);
+                            tile[pnlen] = '\0';
+                        } else {
+                            memcpy(tile, pn, 7);
+                            tile[7] = '.';
+                            tile[8] = '\0';
+                        }
+                        tile_col += grid_text(g, tile_col, lane_row, tile, pa) + 1;
+                    }
+                    if (pc == 0 && r == c->role_cursor) {
+                        grid_field(g, 6, lane_row, 12, "(EMPTY)", A_DIM);
+                    }
+                }
+            }
+            if (lane_row + 1 < SCREEN_BODY_FIRST_ROW + SCREEN_BODY_ROWS)
+                grid_fill(g, 0, lane_row + 1, GRID_COLS, ' ', la);
+        }
+        row = row + EDIT_ROLE_COUNT * 2;
+        grid_fill(g, 0, row, GRID_COLS, '-', A_DIM);
+        if (c->play_total) {
+            int per_mille = (int)((c->play_pos > c->play_total ? c->play_total : c->play_pos) * 1000u / c->play_total);
+            grid_hbar(g, 0, row + 1, GRID_COLS, per_mille, 1000, GRID_ATTR(GC_GREEN, GC_BLACK), GRID_ATTR(GC_DIM, GC_BLACK));
+        } else {
+            grid_field(g, 0, row + 1, GRID_COLS, c->playing ? "PLAYING" : "PRESS PLAY TO HEAR IT", A_DIM);
+        }
+        return;
+    }
+
+    /* Classic song: notice + lane overview. */
+    bax_snprintf(buf, sizeof(buf), "CLASSIC SONG  BPM %d  STEPS %d", s->bpm, s->steps_per_bar);
+    grid_field(g, 0, row, GRID_COLS, buf, A_WARN);
+    row++;
     const char *root, *mode;
     scale_values(c, &root, &mode);
     bax_snprintf(buf, sizeof(buf), "SCALE %s %s", root, mode);
-    grid_text(g, 0, 2, buf, A_GREY);
-    grid_fill(g, 0, 3, GRID_COLS, '-', A_DIM);
+    grid_text(g, 0, row, buf, A_GREY);
+    row++;
+    grid_fill(g, 0, row, GRID_COLS, '-', A_DIM);
+    row++;
     uint8_t audible = composer_audible_mask(c);
-    for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
-        int row = 4 + ch * 2;
+    for (int ch = 0; ch < BAX_MAX_CHANNELS && row + 1 < SCREEN_BODY_FIRST_ROW + SCREEN_BODY_ROWS; ch++) {
         int sel = ch == c->channel;
         uint8_t a = sel ? A_CURSOR : A_TEXT;
         int ii = edit_channel_inst_index(s, ch);
@@ -425,24 +562,27 @@ static void draw_song(const composer_t *c, grid_t *g) {
         grid_field(g, 2, row, 10, in ? in->name : "(NONE)", a);
         grid_field(g, 12, row, 6, in ? voice_name(in->type) : "", a);
         if (!((audible >> ch) & 1)) grid_field(g, 19, row, 5, (c->mix.mute >> ch) & 1 ? "MUTE" : "OFF", GRID_ATTR(GC_RED, sel ? GC_YELLOW : GC_BLACK));
+        row++;
         edit_status_t st;
-        const bax_sequence_t *sq = chain_of(c, ch, &st);
+        const bax_sequence_t *sq = sequence_of(c, ch, &st);
         if (sq) {
-            int col = grid_text(g, 2, row + 1, sq->name, A_GREY);
-            col = grid_text(g, col, row + 1, ":", A_DIM);
+            int col = grid_text(g, 2, row, sq->name, A_GREY);
+            col = grid_text(g, col, row, ":", A_DIM);
             for (size_t i = 0; i < sq->item_count && col < GRID_COLS; i++) {
-                col = grid_text(g, col + 1, row + 1, sq->items[i].raw[0] ? sq->items[i].raw : sq->items[i].pattern_name, A_GREY);
+                col = grid_text(g, col + 1, row, sq->items[i].raw[0] ? sq->items[i].raw : sq->items[i].pattern_name, A_GREY);
             }
         } else {
-            grid_field(g, 2, row + 1, 22, edit_status_text(st), A_WARN);
+            grid_field(g, 2, row, 22, edit_status_text(st), A_WARN);
         }
+        row++;
     }
-    grid_fill(g, 0, 12, GRID_COLS, '-', A_DIM);
+    grid_fill(g, 0, row, GRID_COLS, '-', A_DIM);
+    row++;
     if (c->play_total) {
         int per_mille = (int)((c->play_pos > c->play_total ? c->play_total : c->play_pos) * 1000u / c->play_total);
-        grid_hbar(g, 0, 13, GRID_COLS, per_mille, 1000, GRID_ATTR(GC_GREEN, GC_BLACK), GRID_ATTR(GC_DIM, GC_BLACK));
+        grid_hbar(g, 0, row, GRID_COLS, per_mille, 1000, GRID_ATTR(GC_GREEN, GC_BLACK), GRID_ATTR(GC_DIM, GC_BLACK));
     } else {
-        grid_field(g, 0, 13, GRID_COLS, c->playing ? "PLAYING" : "PRESS PLAY TO HEAR IT", A_DIM);
+        grid_field(g, 0, row, GRID_COLS, c->playing ? "PLAYING" : "PRESS PLAY TO HEAR IT", A_DIM);
     }
 }
 
@@ -524,12 +664,12 @@ static void draw_pattern(const composer_t *c, grid_t *g) {
     }
 }
 
-static void draw_chain(const composer_t *c, grid_t *g) {
+static void draw_sequence(const composer_t *c, grid_t *g) {
     const bax_song_t *s = c->song;
     char buf[48];
     int ii = edit_channel_inst_index(s, c->channel);
     edit_status_t st;
-    const bax_sequence_t *sq = chain_of(c, c->channel, &st);
+    const bax_sequence_t *sq = sequence_of(c, c->channel, &st);
     bax_snprintf(buf, sizeof(buf), "CH%d %s", c->channel + 1, ii >= 0 ? s->instruments[ii].name : "(NONE)");
     grid_field(g, 0, 1, 14, buf, A_TEXT);
     if (!sq) {
@@ -804,7 +944,7 @@ void screens_render(const composer_t *c, grid_t *g, uint32_t now_ms) {
     switch (page) {
         case PG_SONG: draw_song(c, g); break;
         case PG_PATTERN: draw_pattern(c, g); break;
-        case PG_CHAIN: draw_chain(c, g); break;
+        case PG_SEQUENCE: draw_sequence(c, g); break;
         case PG_INSTRUMENT: draw_instrument(c, g, 0); break;
         case PG_MIX: draw_mix(c, g); break;
         case PG_ENV: draw_instrument(c, g, 1); break;
@@ -816,4 +956,835 @@ void screens_render(const composer_t *c, grid_t *g, uint32_t now_ms) {
     }
     draw_knobs(c, g);
     draw_message(c, g, now_ms, "HOLD HOME FOR HELP");
+}
+/* ------------------------------------------------------------------------ */
+/* Pixel-canvas renderer (feature 005 D9)                                    */
+/* ------------------------------------------------------------------------ */
+
+#define CV_TITLE_H 20
+#define CV_BODY_Y 20
+#define CV_BODY_H 150
+#define CV_KNOB_Y 170
+#define CV_KNOB_H 48
+#define CV_KNOB_ROW_H 12
+#define CV_MSG_Y 218
+#define CV_MSG_H 22
+
+static uint16_t cvcol(int col) {
+    return canvas_palette[(col >= 0 && col < C_COUNT) ? col : C_BLACK];
+}
+
+static int cv_channel_colour(int ch) {
+    switch (ch) {
+        case 0: return C_CH1;
+        case 1: return C_CH2;
+        case 2: return C_CH3;
+        case 3: return C_CH4;
+        default: return C_GREY;
+    }
+}
+
+/* The knob label for a page: renamed where EDIT turns the knob into something
+ * else (Pattern: EDIT+K3 rename, EDIT+K4 the note's instrument). */
+static const char *cv_knob_label(const composer_t *c, int k) {
+    page_t page = composer_page(c);
+    int voice = composer_voice(c);
+    if (page == PG_PATTERN && c->edit_down) {
+        if (k == 2) return "RENAME";
+        if (k == 3) return "INSTRUMENT";
+    }
+    return ctl_knob_label(page, k, voice);
+}
+
+/* Draw `text` at `x`, clipped to `max_w` pixels at the given scale (1 = small,
+   2 = normal). Truncated text ends with '.'. Returns the x after the drawn run. */
+static int cv_text_fit(canvas_t *cv, int x, int y, int max_w, const char *text, uint16_t rgb, int scale) {
+    int pitch = scale * 4;
+    int src = text ? (int)strlen(text) : 0;
+    int maxc = max_w / pitch;
+    if (maxc < 1) return x;
+    if (src <= maxc) {
+        if (scale == 1) canvas_text_small(cv, x, y, text, rgb);
+        else canvas_text(cv, x, y, text, rgb);
+        return x + src * pitch;
+    }
+    {
+        char buf[40];
+        int keep = maxc - 1;
+        if (keep > (int)sizeof(buf) - 2) keep = (int)sizeof(buf) - 2;
+        if (keep < 0) keep = 0;
+        memcpy(buf, text, (size_t)keep);
+        buf[keep] = '.';
+        buf[keep + 1] = 0;
+        if (scale == 1) canvas_text_small(cv, x, y, buf, rgb);
+        else canvas_text(cv, x, y, buf, rgb);
+        return x + (keep + 1) * pitch;
+    }
+}
+
+/* Value shown on the Song K1-K4 strip. For a structured song this is the
+   selected section / role / pattern tile; for a classic song the old values. */
+static void cv_song_knob_value(const composer_t *c, int k, char *buf, int cap) {
+    const bax_song_t *s = c->song;
+    if (composer_page(c) != PG_SONG || !song_is_structured(c)) {
+        screens_knob_value(c, k, buf, cap);
+        return;
+    }
+    {
+        const bax_form_t *f = (c->form_cursor >= 0) ? &s->forms[c->form_cursor] : NULL;
+        if (k == 0) {
+            if (f && c->sec_cursor >= 0 && (size_t)c->sec_cursor < f->section_count)
+                bax_snprintf(buf, (size_t)cap, "%s", f->section_names[c->sec_cursor]);
+            else bax_snprintf(buf, (size_t)cap, "-");
+        } else if (k == 1) {
+            bax_snprintf(buf, (size_t)cap, "%s", edit_role_names[c->role_cursor]);
+        } else if (k == 2) {
+            const bax_section_t *sec = (f && c->sec_cursor >= 0)
+                ? bax_song_find_section(s, f->section_names[c->sec_cursor]) : NULL;
+            if (sec) {
+                size_t si = (size_t)(sec - s->sections);
+                int pc = edit_section_role_pattern_count(s, si, c->role_cursor);
+                if (c->sec_pat >= 0 && c->sec_pat < pc)
+                    bax_snprintf(buf, (size_t)cap, "%s", sec->parts[c->role_cursor].patterns[c->sec_pat]);
+                else
+                    bax_snprintf(buf, (size_t)cap, "(%d)", pc);
+            } else {
+                bax_snprintf(buf, (size_t)cap, "-");
+            }
+        } else {
+            /* The role's channel instrument (auto-form inst list). */
+            int idx = edit_auto_form_inst_index(s, c->role_cursor);
+            if (idx >= 0 && (size_t)idx < s->instrument_count)
+                bax_snprintf(buf, (size_t)cap, "%s", s->instruments[idx].name);
+        }
+    }
+}
+
+/* Title bar: blue band, page name left, EDIT chip + octave + transport right.
+ *
+ * The transport is a drawn icon (play triangle / stop square) followed by the
+ * word, so the state reads without memorising an abbreviation and the word
+ * matches the PLAY button legend on the panel. The octave shift spells "OCT"
+ * because the 3x5 font's 'O' and '0' look alike at 6 x 10 px (feature 012). */
+#define CV_ICON_W 8
+#define CV_ICON_H 10
+
+/* Filled right-pointing triangle in a w x h box, widest across the middle. */
+static void cv_icon_play(canvas_t *cv, int x, int y, int w, int h, uint16_t rgb) {
+    int half = h / 2;
+    for (int row = 0; row < h; row++) {
+        int d = row < half ? row : h - 1 - row;
+        int reach = half > 0 ? (d * w) / half : w - 1; /* columns on this row */
+        if (reach >= w) reach = w - 1;
+        canvas_fill_rect(cv, x, y + row, reach + 1, 1, rgb);
+    }
+}
+
+static void cv_title(canvas_t *cv, const composer_t *c, const char *title) {
+    char buf[16];
+    const char *tr = c->playing ? "PLAY" : "STOP";
+    uint16_t trc = c->playing ? cvcol(C_GREEN) : cvcol(C_GREY);
+    int trw = (int)strlen(tr) * 8;
+    int trx = CANVAS_W - trw - 4;
+    int icon_x = trx - CV_ICON_W - 4;
+    int ow, oct_x, chip_w, chip_x;
+    bax_snprintf(buf, sizeof(buf), "OCT%c%d", c->octave < 0 ? '-' : '+',
+                 c->octave < 0 ? -c->octave : c->octave);
+    ow = (int)strlen(buf) * 8;
+    oct_x = icon_x - ow - 8;
+    chip_w = 4 * 4 + 6;          /* "EDIT" in the small font, plus padding */
+    chip_x = oct_x - chip_w - 8; /* where the EDIT chip goes while held */
+    canvas_fill_rect(cv, 0, 0, CANVAS_W, CV_TITLE_H, cvcol(C_BLUE));
+    /* Clipped, so a longer page name can never run under the status cluster. */
+    cv_text_fit(cv, 4, 5, chip_x - 8, title, cvcol(C_WHITE), 2);
+    canvas_text(cv, oct_x, 5, buf, cvcol(C_WHITE));
+    if (c->playing) cv_icon_play(cv, icon_x, 5, CV_ICON_W, CV_ICON_H, trc);
+    else canvas_fill_rect(cv, icon_x, 6, CV_ICON_W, CV_ICON_H - 2, trc);
+    canvas_text(cv, trx, 5, tr, trc);
+    if (c->edit_down) {
+        /* EDIT held re-purposes knobs and note keys: the bar says so, as the
+           grid renderer's title bar does. */
+        canvas_round_rect(cv, chip_x, 4, chip_w, 12, 3, cvcol(C_ORANGE));
+        canvas_text_small(cv, chip_x + 3, 8, "EDIT", cvcol(C_BLACK));
+    }
+}
+
+/* K1-K4 strip: four labelled rows with live values. Labels/values are
+ * Song-specific for a structured song (section / role / pattern). */
+static void cv_knobs(canvas_t *cv, const composer_t *c) {
+    page_t page = composer_page(c);
+    int structured_song = (page == PG_SONG) && song_is_structured(c);
+    int modal = composer_modal(c);
+    int k;
+    for (k = 0; k < 4; k++) {
+        int row = CV_KNOB_Y + k * CV_KNOB_ROW_H;
+        char val[24], kl[8];
+        const char *label;
+        if (modal == COMPOSER_MODAL_RENAME) {
+            /* The dialog owns the knobs: say so instead of showing the page's job. */
+            static const char *const ml[4] = { "CHAR -", "POSITION", "CHAR +", "UNUSED" };
+            label = ml[k];
+        } else if (modal == COMPOSER_MODAL_NEW_PATTERN) {
+            label = ""; /* the card carries the two answers */
+        } else if (structured_song) {
+            static const char *const sl[4] = { "SECTION", "ROLE", "PATTERN", "INSTRUMENT" };
+            label = sl[k];
+        } else {
+            label = cv_knob_label(c, k);
+        }
+        canvas_fill_rect(cv, 0, row, CANVAS_W, CV_KNOB_ROW_H, cvcol(C_BLACK));
+        bax_snprintf(kl, sizeof(kl), "K%d", k + 1);
+        canvas_text(cv, 2, row + 1, kl, cvcol(C_GREY));
+        /* Label clipped to leave the value area (x >= 150) free. */
+        cv_text_fit(cv, 22, row + 1, 124, label, cvcol(C_WHITE), 2);
+        /* Value right-aligned in x=150..236 (small font so long names fit). A
+           dialog supplies its own labels and leaves the values blank. */
+        val[0] = '\0';
+        if (!modal) cv_song_knob_value(c, k, val, sizeof(val));
+        {
+            int vw = (int)strlen(val) * 4;
+            int vx = CANVAS_W - vw - 4;
+            if (vx < 150) vx = 150;
+            cv_text_fit(cv, vx, row + 3, CANVAS_W - vx - 4, val, cvcol(C_CYAN), 1);
+        }
+    }
+}
+
+static void cv_message(canvas_t *cv, const composer_t *c, uint32_t now_ms, const char *hint) {
+    const char *t = composer_toast(c, now_ms);
+    canvas_fill_rect(cv, 0, CV_MSG_Y, CANVAS_W, CV_MSG_H, cvcol(C_BLACK));
+    canvas_fill_rect(cv, 0, CV_MSG_Y, CANVAS_W, 1, cvcol(C_DIM));
+    if (t) canvas_text(cv, 2, CV_MSG_Y + 3, t, cvcol(C_YELLOW));
+    else canvas_text(cv, 2, CV_MSG_Y + 3, hint, cvcol(C_DIM));
+}
+/* ------------------------------------------------------------------------ */
+/* Song screen (canvas)                                                     */
+/* ------------------------------------------------------------------------ */
+
+static void cv_song(canvas_t *cv, const composer_t *c) {
+    const bax_song_t *s = c->song;
+    if (!song_is_structured(c)) {
+        /* Classic: notice + lane overview. */
+        canvas_text(cv, 4, CV_BODY_Y + 4, "CLASSIC SONG", cvcol(C_ORANGE));
+        canvas_text(cv, 108, CV_BODY_Y + 4, "SEL = BUILD", cvcol(C_GREY));
+        int row = CV_BODY_Y + 22;
+        int ch;
+        for (ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+            int y = row + ch * 30;
+            int sel = ch == c->channel;
+            uint16_t lane = cvcol(cv_channel_colour(ch));
+            int ii = edit_channel_inst_index(s, ch);
+            const bax_instrument_t *in = ii >= 0 ? &s->instruments[ii] : NULL;
+            char n[4];
+            canvas_round_rect(cv, 2, y, 20, 20, 3, lane);
+            bax_snprintf(n, sizeof(n), "%d", ch + 1);
+            canvas_text(cv, 8, y + 5, n, cvcol(C_BLACK));
+            canvas_text(cv, 28, y + 5, in ? in->name : "(NONE)", cvcol(C_WHITE));
+            canvas_text(cv, 118, y + 5, in ? voice_name(in->type) : "", cvcol(C_DIM));
+            if (sel) canvas_stroke_rect(cv, 0, y - 2, CANVAS_W, 24, cvcol(C_WHITE));
+        }
+        return;
+    }
+
+    /* Structured: form + section tiles + role lanes. */
+    {
+        const bax_form_t *f = &s->forms[c->form_cursor];
+        char buf[24];
+        int ntiles, max_vis, vis, slots, tile_w, tile_y, tile_h, tx, i;
+        int lane_y, lane_h, r;
+
+        bax_snprintf(buf, sizeof(buf), "FORM %s", f->name);
+        cv_text_fit(cv, 4, CV_BODY_Y + 2, CANVAS_W - 8, buf, cvcol(C_ACCENT), 2);
+
+        /* Section tiles: width adapts to how many there are; names use the
+         * small font so several fit and are clipped with '.' when too long. */
+        ntiles = (int)f->section_count;
+        max_vis = 5;
+        vis = ntiles < max_vis ? ntiles : max_vis;
+        slots = vis + 1; /* + the trailing "+" tile */
+        tile_w = (CANVAS_W - 8) / (slots > 0 ? slots : 1) - 3;
+        if (tile_w > 66) tile_w = 66;
+        if (tile_w < 26) tile_w = 26;
+        tile_y = CV_BODY_Y + 16;
+        tile_h = 22;
+        tx = 4;
+        for (i = 0; i < vis; i++) {
+            int sel = i == c->sec_cursor;
+            uint16_t bg = sel ? cvcol(C_CH1) : cvcol(C_GREY);
+            canvas_round_rect(cv, tx, tile_y, tile_w, tile_h, 4, bg);
+            cv_text_fit(cv, tx + 3, tile_y + 9, tile_w - 6, f->section_names[i],
+                        sel ? cvcol(C_BLACK) : cvcol(C_WHITE), 1);
+            if (sel) canvas_stroke_rect(cv, tx, tile_y, tile_w, tile_h, cvcol(C_WHITE));
+            tx += tile_w + 3;
+        }
+        if (tx + tile_w <= CANVAS_W) {
+            canvas_round_rect(cv, tx, tile_y, tile_w, tile_h, 4, cvcol(C_DIM));
+            canvas_text_small(cv, tx + tile_w / 2 - 2, tile_y + 9, "+", cvcol(C_GREY));
+        }
+
+        /* Role lanes: 3 pattern-tile slots per lane, small font. */
+        lane_y = tile_y + tile_h + 8;
+        lane_h = 25;
+        for (r = 0; r < EDIT_ROLE_COUNT; r++) {
+            int y = lane_y + r * lane_h;
+            int sel_role = r == c->role_cursor;
+            uint16_t lane = cvcol(cv_channel_colour(r));
+            int bx, slot_w, p;
+            canvas_round_rect(cv, 2, y, 42, 18, 3, lane);
+            canvas_text(cv, 4, y + 3, edit_role_names[r], cvcol(C_BLACK));
+            slot_w = (CANVAS_W - 46) / 3 - 2;
+            if (slot_w < 40) slot_w = 40;
+            bx = 48;
+            {
+                const bax_section_t *sec = NULL;
+                if (c->sec_cursor >= 0) sec = bax_song_find_section(s, f->section_names[c->sec_cursor]);
+                if (sec) {
+                    size_t sec_idx = (size_t)(sec - s->sections);
+                    int pc = edit_section_role_pattern_count(s, sec_idx, r);
+                    for (p = 0; p < pc && p < 3 && bx + slot_w <= CANVAS_W; p++) {
+                        const char *pn = sec->parts[r].patterns[p];
+                        int sel_p = (r == c->role_cursor && p == c->sec_pat);
+                        uint16_t bg = sel_p ? cvcol(C_CH3) : cvcol(C_GREY);
+                        canvas_round_rect(cv, bx, y, slot_w, 18, 2, bg);
+                        cv_text_fit(cv, bx + 3, y + 6, slot_w - 6, pn,
+                                    sel_p ? cvcol(C_BLACK) : cvcol(C_WHITE), 1);
+                        if (sel_p) canvas_stroke_rect(cv, bx, y, slot_w, 18, cvcol(C_WHITE));
+                        bx += slot_w + 2;
+                    }
+                    if (pc == 0 && sel_role)
+                        canvas_text_small(cv, 50, y + 6, "(EMPTY)", cvcol(C_DIM));
+                    else if (pc > 3)
+                        cv_text_fit(cv, CANVAS_W - 22, y + 6, 20, "+", cvcol(C_GREY), 1);
+                } else {
+                    canvas_text_small(cv, 50, y + 6, "NO SECTION", cvcol(C_DIM));
+                }
+            }
+            if (sel_role) canvas_stroke_rect(cv, 0, y - 2, CANVAS_W, 22, cvcol(C_WHITE));
+        }
+    }
+}
+/* ------------------------------------------------------------------------ */
+/* Sequence screen (canvas)                                                 */
+/* ------------------------------------------------------------------------ */
+
+static void cv_sequence(canvas_t *cv, const composer_t *c) {
+    int ch;
+    int structured = song_is_structured(c);
+    const bax_section_t *sec = structured ? cv_cur_section(c) : NULL;
+    int lane_y = CV_BODY_Y + 26;
+    int lane_h = structured ? 25 : 26;
+
+    /* Channel / role chips. */
+    for (ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        int x = 4 + ch * 40;
+        uint16_t chip = cvcol(cv_channel_colour(ch));
+        char n[4];
+        canvas_round_rect(cv, x, CV_BODY_Y + 2, 30, 18, 3, chip);
+        bax_snprintf(n, sizeof(n), "%d", ch + 1);
+        canvas_text(cv, x + 11, CV_BODY_Y + 5, n, cvcol(C_BLACK));
+    }
+
+    if (structured) {
+        char buf[24];
+        if (sec) bax_snprintf(buf, sizeof(buf), "SEC %s", sec->name);
+        else bax_snprintf(buf, sizeof(buf), "NO SECTION");
+        cv_text_fit(cv, 4, CV_BODY_Y + 24, CANVAS_W - 8, buf, cvcol(C_ACCENT), 1);
+        lane_y = CV_BODY_Y + 34;
+    }
+
+    for (ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        int y = lane_y + ch * lane_h;
+        uint16_t lane = cvcol(cv_channel_colour(ch));
+        int sel = ch == c->channel;
+        char n[4];
+        canvas_round_rect(cv, 2, y, 24, 18, 3, lane);
+        bax_snprintf(n, sizeof(n), "%d", ch + 1);
+        canvas_text(cv, 9, y + 3, n, cvcol(C_BLACK));
+        if (structured) {
+            const bax_section_part_t *part = cv_role_part(sec, ch);
+            int pc = part ? (int)part->pattern_count : 0;
+            int bx = 32, slot_w = (CANVAS_W - 34) / 3 - 2, p;
+            if (slot_w < 40) slot_w = 40;
+            for (p = 0; p < pc && p < 3 && bx + slot_w <= CANVAS_W; p++) {
+                int sel_t = (ch == c->channel && p == (int)c->tile);
+                uint16_t bg = sel_t ? cvcol(C_CH3) : cvcol(C_GREY);
+                canvas_round_rect(cv, bx, y, slot_w, 18, 2, bg);
+                cv_text_fit(cv, bx + 3, y + 6, slot_w - 6, part->patterns[p],
+                            sel_t ? cvcol(C_BLACK) : cvcol(C_WHITE), 1);
+                if (sel_t) canvas_stroke_rect(cv, bx, y, slot_w, 18, cvcol(C_WHITE));
+                bx += slot_w + 2;
+            }
+            if (pc == 0 && sel) canvas_text_small(cv, 34, y + 6, "(EMPTY)", cvcol(C_DIM));
+            else if (pc > 3) cv_text_fit(cv, CANVAS_W - 16, y + 6, 14, "+", cvcol(C_GREY), 1);
+        } else {
+            edit_status_t st;
+            const bax_sequence_t *sq = sequence_of(c, ch, &st);
+            if (sq) {
+                int bx = 32;
+                size_t i;
+                for (i = 0; i < sq->item_count && bx + 52 < CANVAS_W; i++) {
+                    const char *pn = sq->items[i].pattern_name;
+                    int sel_t = (ch == c->channel && (int)i == c->tile);
+                    uint16_t bg = sel_t ? cvcol(C_CH3) : cvcol(C_GREY);
+                    canvas_round_rect(cv, bx, y, 48, 18, 2, bg);
+                    cv_text_fit(cv, bx + 3, y + 6, 48 - 6, pn, sel_t ? cvcol(C_BLACK) : cvcol(C_WHITE), 1);
+                    if (sel_t) canvas_stroke_rect(cv, bx, y, 48, 18, cvcol(C_WHITE));
+                    bx += 52;
+                }
+            } else {
+                canvas_text_small(cv, 34, y + 6, edit_status_text(st), cvcol(C_ORANGE));
+            }
+        }
+        if (sel) canvas_stroke_rect(cv, 0, y - 2, CANVAS_W, 22, cvcol(C_WHITE));
+    }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Pattern screen (canvas): 16 steps as 8 x 2                                */
+/* ------------------------------------------------------------------------ */
+
+/* A status chip: a 3x3 colour core inside a 1 px black ring. The ring is what
+   makes the chip readable on a bright green note, a teal sustain or a magenta
+   hit cell — a bare coloured dot disappears on green. */
+static void cv_chip(canvas_t *cv, int x, int y, int col) {
+    canvas_fill_rect(cv, x, y, 5, 5, cvcol(C_BLACK));
+    canvas_fill_rect(cv, x + 1, y + 1, 3, 3, cvcol(col));
+}
+
+/* Fixed badge slots under a pattern cell, in this order: effect, instrument
+   switch, volume override. Slots never move, so a single chip still says which
+   flag it is — and a note carrying all three shows all three at once. */
+#define CV_BADGE_PITCH 6
+static void cv_badges(canvas_t *cv, int x, int y, uint8_t flags) {
+    if (flags & STEP_F_FX)   cv_chip(cv, x, y, C_RED);
+    if (flags & STEP_F_INST) cv_chip(cv, x + CV_BADGE_PITCH, y, C_WHITE);
+    if (flags & STEP_F_VOL)  cv_chip(cv, x + 2 * CV_BADGE_PITCH, y, C_YELLOW);
+}
+
+/* Legend for the badge slots, so the chips are self-describing on the panel. */
+static void cv_pattern_legend(canvas_t *cv, int y) {
+    static const char *const label[3] = { "FX", "INST", "VOL" };
+    static const int col[3] = { C_RED, C_WHITE, C_YELLOW };
+    int x = 4;
+    int i;
+    for (i = 0; i < 3; i++) {
+        cv_chip(cv, x, y, col[i]);
+        x = canvas_text_small(cv, x + 7, y, label[i], cvcol(C_GREY)) + 6;
+    }
+}
+
+/* Channel + the instrument the pattern will sound with, plus the PLAY scope. */
+static void cv_pattern_info(canvas_t *cv, const composer_t *c, const bax_pattern_t *p) {
+    char buf[48];
+    const char *own = edit_pattern_inst_at(p, c->step);
+    const char *inst = own[0] ? own : NULL;
+    if (!inst) {
+        int idx = edit_channel_inst_index(c->song, c->channel);
+        if (idx >= 0 && (size_t)idx < c->song->instrument_count) inst = c->song->instruments[idx].name;
+    }
+    bax_snprintf(buf, sizeof(buf), "CH%d %s%s%s", c->channel + 1, inst ? inst : "NO INST",
+                 composer_pattern_solo(c) ? " SOLO" : "",
+                 own[0] ? " (OWN)" : "");
+    canvas_text_small(cv, 4, CV_BODY_Y + 13, buf, cvcol(composer_pattern_solo(c) ? C_GREEN : C_CYAN));
+}
+
+static void cv_pattern(canvas_t *cv, const composer_t *c) {
+    const bax_pattern_t *p = cur_pattern(c);
+    char buf[48];
+    bax_snprintf(buf, sizeof(buf), "%s", p ? p->name : "(NONE)");
+    canvas_text(cv, 4, CV_BODY_Y + 1, buf, cvcol(C_WHITE));
+
+    if (!p) {
+        canvas_text(cv, 4, CV_BODY_Y + 30, "NO PATTERN", cvcol(C_ORANGE));
+        canvas_text_small(cv, 4, CV_BODY_Y + 46, "K3 TURN: NEW PATTERN", cvcol(C_GREY));
+        return;
+    }
+
+    cv_pattern_info(cv, c, p);
+
+    size_t first = steps_page_first(steps_page_of(c->step));
+    step_cell_t cells[STEPS_PER_PAGE];
+    size_t total = steps_layout_range(p, first, cells, STEPS_PER_PAGE);
+
+    int gx = 6, gy = CV_BODY_Y + 24, cell_w = 26, cell_h = 26;
+    int i;
+    for (i = 0; i < STEPS_PER_PAGE; i++) {
+        size_t step = first + (size_t)i;
+        int col = i % 8, row = i / 8;
+        int x = gx + col * (cell_w + 2);
+        int yr = gy + row * (cell_h + 2);
+        int cur = step == c->step;
+        const step_cell_t *cell;
+
+        if (step > total) {
+            canvas_stroke_rect(cv, x, yr, cell_w, cell_h, cvcol(C_DIM));
+            continue;
+        }
+        if (step == total) {
+            canvas_stroke_rect(cv, x, yr, cell_w, cell_h, cvcol(C_GREY));
+            canvas_text_small(cv, x + cell_w / 2 - 2, yr + cell_h / 2 - 2, "+", cvcol(C_GREY));
+            continue;
+        }
+        cell = &cells[i];
+        {
+            uint16_t bg, fg;
+            switch (cell->kind) {
+                case STEP_NOTE: bg = C_GREEN;   fg = C_BLACK; break;
+                case STEP_HIT:  bg = C_MAGENTA; fg = C_BLACK; break;
+                case STEP_CONT: bg = C_CH3;     fg = C_BLACK; break; /* sustained note */
+                case STEP_HOLD: bg = C_GREY;    fg = C_BLACK; break;
+                default:        bg = C_DIM;     fg = C_GREY;  break; /* rest */
+            }
+            canvas_fill_rect(cv, x + 1, yr + 1, cell_w - 2, cell_h - 2, cvcol(bg));
+            if (cur) canvas_stroke_rect(cv, x, yr, cell_w, cell_h, cvcol(C_YELLOW));
+            if (cell->kind == STEP_NOTE) {
+                char nb[6];
+                steps_midi_name(cell->midi, nb);
+                canvas_text_small(cv, x + 4, yr + 5, nb, cvcol(fg));
+                cv_badges(cv, x + 4, yr + 15, cell->flags);
+                if (cell->span > 1) { /* length bar along the bottom edge */
+                    int w = 4 + 4 * ((int)cell->span - 1);
+                    if (w > cell_w - 6) w = cell_w - 6;
+                    canvas_fill_rect(cv, x + 3, yr + cell_h - 4, w, 2, cvcol(fg));
+                }
+            } else if (cell->kind == STEP_HIT) {
+                cv_text_fit(cv, x + 2, yr + 6, cell_w - 4, p->tokens[cell->tok].text, cvcol(fg), 1);
+                cv_badges(cv, x + 4, yr + 15, cell->flags);
+            } else if (cell->kind == STEP_CONT) {
+                canvas_fill_rect(cv, x + 3, yr + cell_h / 2 - 1, cell_w - 6, 2, cvcol(C_BLACK));
+            } else if (cell->kind == STEP_HOLD) {
+                canvas_fill_rect(cv, x + 6, yr + cell_h / 2 - 1, cell_w - 12, 2, cvcol(C_BLACK));
+            } else {
+                canvas_fill_rect(cv, x + cell_w / 2 - 1, yr + cell_h / 2 - 1, 3, 3, cvcol(C_GREY));
+            }
+        }
+    }
+
+    /* Detail line for the cursor step. */
+    {
+        step_cell_t cc;
+        size_t tot;
+        int kind = cursor_cell(c, &cc, &tot);
+        if (kind < 0) {
+            bax_snprintf(buf, sizeof(buf), "STEP %d: END (NEW)", (int)c->step + 1);
+            canvas_text(cv, 4, CV_BODY_Y + 98, buf, cvcol(C_WHITE));
+        } else if (cc.kind == STEP_NOTE) {
+            char nb[6];
+            const char *fx = p->tokens[cc.tok].effect_name;
+            steps_midi_name(cc.midi, nb);
+            bax_snprintf(buf, sizeof(buf), "STEP %d %s LEN %d", (int)c->step + 1, nb, (int)cc.span);
+            canvas_text(cv, 4, CV_BODY_Y + 98, buf, cvcol(C_WHITE));
+            bax_snprintf(buf, sizeof(buf), "FX %s", fx[0] ? fx : "NONE");
+            canvas_text(cv, 4, CV_BODY_Y + 110, buf, cvcol(C_GREY));
+        } else if (cc.kind == STEP_HIT) {
+            bax_snprintf(buf, sizeof(buf), "STEP %d HIT %s", (int)c->step + 1, p->tokens[cc.tok].text);
+            canvas_text(cv, 4, CV_BODY_Y + 98, buf, cvcol(C_WHITE));
+        } else {
+            static const char *const kn[5] = { "REST", "HOLD", "NOTE", "HIT", "HELD" };
+            bax_snprintf(buf, sizeof(buf), "STEP %d %s", (int)c->step + 1, kn[cc.kind]);
+            canvas_text(cv, 4, CV_BODY_Y + 98, buf, cvcol(C_WHITE));
+        }
+    }
+
+    cv_pattern_legend(cv, CV_BODY_Y + 126);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Instrument screen (canvas)                                              */
+/* ------------------------------------------------------------------------ */
+
+static void cv_instrument(canvas_t *cv, const composer_t *c) {
+    const bax_song_t *s = c->song;
+    const bax_instrument_t *in = inst_at(c, c->inst);
+    char buf[40];
+    if (!in) {
+        canvas_text(cv, 4, CV_BODY_Y + 4, "NO INSTRUMENT", cvcol(C_ORANGE));
+        return;
+    }
+    bax_snprintf(buf, sizeof(buf), "%d/%d %s", c->inst + 1, (int)s->instrument_count, in->name);
+    canvas_text(cv, 4, CV_BODY_Y + 2, buf, cvcol(C_WHITE));
+    canvas_text(cv, 150, CV_BODY_Y + 2, voice_name(in->type), cvcol(C_DIM));
+
+    int gy = CV_BODY_Y + 20, gh = 60, gx = 4, gw = 180;
+    canvas_stroke_rect(cv, gx, gy, gw, gh, cvcol(C_DIM));
+    {
+        int16_t pts[8];
+        pts[0] = (int16_t)gx;            pts[1] = (int16_t)(gy + gh - 4);
+        pts[2] = (int16_t)(gx + 20);     pts[3] = (int16_t)(gy + 6);
+        pts[4] = (int16_t)(gx + gw / 2); pts[5] = (int16_t)(gy + gh - 8);
+        pts[6] = (int16_t)(gx + gw);     pts[7] = (int16_t)(gy + gh - 4);
+        canvas_polyline(cv, 8, pts, cvcol(C_ACCENT));
+    }
+
+    char v[16];
+    int row = gy + gh + 14;
+    if (in->type == BAX_VOICE_PULSE1 || in->type == BAX_VOICE_PULSE2) {
+        fmt_duty(in->duty_x1000, v, sizeof(v));
+        canvas_text(cv, 4, row, "DUTY", cvcol(C_GREY));
+        canvas_text(cv, 120, row, v, cvcol(C_WHITE));
+        row += 14;
+    } else if (in->type == BAX_VOICE_WAVE) {
+        bax_snprintf(v, sizeof(v), "%d%%", in->wave_volume);
+        canvas_text(cv, 4, row, "WAVE", cvcol(C_GREY));
+        canvas_text(cv, 120, row, v, cvcol(C_WHITE));
+        row += 14;
+    } else if (in->type == BAX_VOICE_NOISE) {
+        bax_snprintf(v, sizeof(v), "%d", in->noise_width ? in->noise_width : 15);
+        canvas_text(cv, 4, row, "WIDTH", cvcol(C_GREY));
+        canvas_text(cv, 120, row, v, cvcol(C_WHITE));
+        row += 14;
+    }
+    vol_value(c, c->inst, v, sizeof(v));
+    canvas_text(cv, 4, row, "VOLUME", cvcol(C_GREY));
+    canvas_text(cv, 120, row, v, cvcol(C_WHITE));
+    row += 14;
+    length_value(c, c->inst, v, sizeof(v));
+    canvas_text(cv, 4, row, "LENGTH", cvcol(C_GREY));
+    canvas_text(cv, 120, row, v, cvcol(C_WHITE));
+}
+
+/* ------------------------------------------------------------------------ */
+/* Mix screen (canvas): four vertical faders                                */
+/* ------------------------------------------------------------------------ */
+
+static void cv_mix(canvas_t *cv, const composer_t *c) {
+    const bax_song_t *s = c->song;
+    uint8_t audible = composer_audible_mask(c);
+    canvas_text(cv, 4, CV_BODY_Y + 2, "MUTE/SOLO: NOT SAVED", cvcol(C_DIM));
+
+    int fw = 44, ch;
+    for (ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        int x = 6 + ch * (fw + 8);
+        int sel = ch == c->channel;
+        int ii = edit_channel_inst_index(s, ch);
+        const bax_instrument_t *in = ii >= 0 ? &s->instruments[ii] : NULL;
+        int v, m;
+        mix_level(c, ch, &v, &m);
+        uint16_t fill = cvcol(cv_channel_colour(ch));
+
+        canvas_text(cv, x, CV_BODY_Y + 14, in ? in->name : "-", cvcol(C_WHITE));
+
+        int ty = CV_BODY_Y + 30, th = 90;
+        canvas_fill_rect(cv, x, ty, fw, th, cvcol(C_DIM));
+        canvas_vbar(cv, x, ty, fw, th, v, m, fill, cvcol(C_DIM));
+
+        const char *st = (c->mix.solo >> ch) & 1 ? "SOLO"
+                       : ((c->mix.mute >> ch) & 1 ? "MUTE"
+                       : ((audible >> ch) & 1 ? "ON" : "OFF"));
+        uint16_t sa = ((audible >> ch) & 1) ? cvcol(C_GREEN) : cvcol(C_RED);
+        canvas_text(cv, x, ty + th + 4, st, sa);
+
+        if (sel) canvas_stroke_rect(cv, x - 2, CV_BODY_Y + 10, fw + 4, th + 28, cvcol(C_WHITE));
+    }
+}
+/* ------------------------------------------------------------------------ */
+/* Effect / detail pages (canvas)                                           */
+/* ------------------------------------------------------------------------ */
+
+static void cv_lfo(canvas_t *cv, const composer_t *c) {
+    const bax_song_t *s = c->song;
+    if (c->vib_eff < 0) {
+        canvas_text(cv, 4, CV_BODY_Y + 4, "NO VIBRATO", cvcol(C_ORANGE));
+        return;
+    }
+    canvas_text(cv, 4, CV_BODY_Y + 2, s->effects[c->vib_eff].name, cvcol(C_WHITE));
+    {
+        int d = edit_vib_get(s, (size_t)c->vib_eff, 0);
+        int r = edit_vib_get(s, (size_t)c->vib_eff, 1);
+        int w = edit_vib_get(s, (size_t)c->vib_eff, 2);
+        char buf[24];
+        canvas_text(cv, 4, CV_BODY_Y + 22, "DEPTH", cvcol(C_GREY));
+        canvas_hbar(cv, 60, CV_BODY_Y + 22, 120, 10, d, 15, cvcol(C_CYAN), cvcol(C_DIM));
+        canvas_text(cv, 4, CV_BODY_Y + 42, "RATE", cvcol(C_GREY));
+        canvas_hbar(cv, 60, CV_BODY_Y + 42, 120, 10, r, 15, cvcol(C_CYAN), cvcol(C_DIM));
+        bax_snprintf(buf, sizeof(buf), "WAVE %s", w >= 0 && w < EDIT_VIB_WAVES ? edit_vib_wave_names[w] : "-");
+        canvas_text(cv, 4, CV_BODY_Y + 62, buf, cvcol(C_WHITE));
+    }
+}
+
+static void cv_arp(canvas_t *cv, const composer_t *c) {
+    const bax_song_t *s = c->song;
+    if (c->arp_eff < 0) {
+        canvas_text(cv, 4, CV_BODY_Y + 4, "NO ARPEGGIO", cvcol(C_ORANGE));
+        return;
+    }
+    canvas_text(cv, 4, CV_BODY_Y + 2, s->effects[c->arp_eff].name, cvcol(C_WHITE));
+    {
+        int k;
+        for (k = 0; k < 3; k++) {
+            int vv = edit_arp_get(s, (size_t)c->arp_eff, k);
+            char lab[16], val[16];
+            bax_snprintf(lab, sizeof(lab), "SEMI %d", k + 1);
+            if (k == 2 && vv == 0) bax_snprintf(val, sizeof(val), "OFF");
+            else bax_snprintf(val, sizeof(val), "+%d", vv);
+            canvas_text(cv, 4, CV_BODY_Y + 20 + k * 20, lab, cvcol(C_GREY));
+            canvas_text(cv, 120, CV_BODY_Y + 20 + k * 20, val, cvcol(C_WHITE));
+        }
+    }
+}
+
+static void cv_fx(canvas_t *cv, const composer_t *c) {
+    const bax_song_t *s = c->song;
+    size_t n = composer_fx_count(s);
+    size_t page = c->fx_pick / LIST_ROWS;
+    size_t i;
+    for (i = 0; i < LIST_ROWS; i++) {
+        size_t e = page * LIST_ROWS + i;
+        if (e >= n) break;
+        const char *name = composer_fx_name(s, e);
+        int sel = (int)e == c->fx_pick;
+        canvas_fill_rect(cv, 2, CV_BODY_Y + 4 + (int)i * 18, CANVAS_W - 4, 16,
+                         sel ? cvcol(C_YELLOW) : cvcol(C_BLACK));
+        canvas_text(cv, 6, CV_BODY_Y + 8 + (int)i * 18, name[0] ? name : "(NONE)",
+                    sel ? cvcol(C_BLACK) : cvcol(C_WHITE));
+    }
+}
+
+static void cv_global(canvas_t *cv, const composer_t *c) {
+    const char *root, *mode;
+    scale_values(c, &root, &mode);
+    char buf[40];
+    bax_snprintf(buf, sizeof(buf), "TEMPO %d BPM", c->song->bpm);
+    canvas_text(cv, 4, CV_BODY_Y + 4, buf, cvcol(C_WHITE));
+    bax_snprintf(buf, sizeof(buf), "%d STEPS PER BAR", c->song->steps_per_bar);
+    canvas_text(cv, 4, CV_BODY_Y + 24, buf, cvcol(C_WHITE));
+    bax_snprintf(buf, sizeof(buf), "CHIP GAMEBOY");
+    canvas_text(cv, 4, CV_BODY_Y + 44, buf, cvcol(C_DIM));
+    bax_snprintf(buf, sizeof(buf), "SCALE %s %s", root, mode);
+    canvas_text(cv, 4, CV_BODY_Y + 64, buf, cvcol(C_WHITE));
+}
+
+/* ------------------------------------------------------------------------ */
+/* Dispatcher                                                               */
+/* ------------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------------ */
+/* Help card overlay (canvas)                                              */
+/* ------------------------------------------------------------------------ */
+
+/* A simplified single-card help overlay: the page name and the controls that
+ * matter most — the four knobs first, then the buttons. One line per control so
+ * the card stays legible on the panel; card paging is a follow-up. */
+static void cv_help(canvas_t *cv, const composer_t *c) {
+    page_t page = composer_page(c);
+    char title[24];
+    int y;
+    int slot;
+    bax_snprintf(title, sizeof(title), "HELP: %s", nav_page_name(page));
+    canvas_text(cv, 4, CV_BODY_Y + 2, title, cvcol(C_YELLOW));
+
+    y = CV_BODY_Y + 18;
+    for (slot = 0; slot < 7; slot++) {
+        /* Knobs first (help lines BTN_COUNT..BTN_COUNT+ENC_COUNT-1), then the
+           buttons in their own order. */
+        int line = slot < ENC_COUNT ? BTN_COUNT + slot : slot - ENC_COUNT;
+        ctl_control_t ctl = ctl_help_control(line);
+        ctl_job_t job = ctl_job(page, ctl);
+        const char *name = ctl_control_name(ctl);
+        const char *label = job.label;
+        if (ctl.kind == CTL_ENCODER && ctl.index <= ENC_K4)
+            label = cv_knob_label(c, ctl.index);
+        canvas_text(cv, 4, y, name, cvcol(C_WHITE));
+        cv_text_fit(cv, 56, y, CANVAS_W - 60, label ? label : "",
+                    job.unused ? cvcol(C_DIM) : cvcol(C_CYAN), 2);
+        y += 14;
+    }
+    {
+        /* The page's extra gestures: the combos the knob labels cannot express. */
+        const char *hint = "";
+        int hy = CV_BODY_Y + CV_BODY_H - 26;
+        switch (page) {
+            case PG_PATTERN:
+                canvas_text_small(cv, 4, hy, "EDIT+K3 RENAME  EDIT+K4 INSTR", cvcol(C_WHITE));
+                canvas_text_small(cv, 4, hy + 10, "PLAY: THIS PATTERN", cvcol(C_WHITE));
+                canvas_text_small(cv, 4, hy + 20, "K3 PAST LAST: NEW PATTERN", cvcol(C_WHITE));
+                return;
+            case PG_SONG:     hint = "K1 PAST LAST: NEW SECTION"; break;
+            case PG_SEQUENCE: hint = "SELECT: ADD TILE"; break;
+            default: break;
+        }
+        if (hint[0]) canvas_text_small(cv, 4, hy + 20, hint, cvcol(C_WHITE));
+    }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Dialogs (canvas)                                                          */
+/* ------------------------------------------------------------------------ */
+
+/* A dialog card centred in the body: black card, yellow border, the question,
+ * and the two buttons that answer it. */
+static void cv_modal(canvas_t *cv, const composer_t *c) {
+    int x = 12, y = CV_BODY_Y + 34, w = CANVAS_W - 24, h = 86;
+    int tx = x + 6;
+    char buf[64];
+    canvas_fill_rect(cv, x, y, w, h, cvcol(C_BLACK));
+    canvas_stroke_rect(cv, x, y, w, h, cvcol(C_YELLOW));
+
+    if (composer_modal(c) == COMPOSER_MODAL_NEW_PATTERN) {
+        const char *last = "?";
+        if (c->song->pattern_count > 0) last = c->song->patterns[c->song->pattern_count - 1].name;
+        canvas_text(cv, tx, y + 6, "NEW PATTERN?", cvcol(C_YELLOW));
+        bax_snprintf(buf, sizeof(buf), "ADDS AN EMPTY 16-STEP");
+        canvas_text_small(cv, tx, y + 24, buf, cvcol(C_WHITE));
+        bax_snprintf(buf, sizeof(buf), "PATTERN AFTER %s", last);
+        canvas_text_small(cv, tx, y + 34, buf, cvcol(C_WHITE));
+        canvas_text(cv, tx, y + 60, "SEL = YES", cvcol(C_GREEN));
+        canvas_text(cv, tx + 104, y + 60, "HOME = NO", cvcol(C_GREY));
+        return;
+    }
+
+    {
+        const char *name = composer_modal_text(c);
+        int caret = composer_modal_caret(c);
+        canvas_text(cv, tx, y + 6, "RENAME PATTERN", cvcol(C_YELLOW));
+        canvas_text(cv, tx, y + 26, name, cvcol(C_WHITE));
+        if (caret >= 0) canvas_stroke_rect(cv, tx + caret * 8 - 1, y + 24, 9, 12, cvcol(C_ACCENT));
+        canvas_text_small(cv, tx, y + 46, "LETTERS DIGITS _", cvcol(C_GREY));
+        canvas_text_small(cv, tx, y + 58, "K1/K3 CHR  K2 POS", cvcol(C_WHITE));
+        canvas_text_small(cv, tx, y + 68, "SEL OK   HOME BACK", cvcol(C_WHITE));
+    }
+}
+
+static void cv_body(canvas_t *cv, const composer_t *c, page_t page) {
+    switch (page) {
+        case PG_SONG: cv_song(cv, c); break;
+        case PG_SEQUENCE: cv_sequence(cv, c); break;
+        case PG_PATTERN: cv_pattern(cv, c); break;
+        case PG_INSTRUMENT: cv_instrument(cv, c); break;
+        case PG_MIX: cv_mix(cv, c); break;
+        case PG_ENV: cv_instrument(cv, c); break;
+        case PG_LFO: cv_lfo(cv, c); break;
+        case PG_FX: cv_fx(cv, c); break;
+        case PG_ARP: cv_arp(cv, c); break;
+        case PG_GLOBAL: cv_global(cv, c); break;
+        default: break;
+    }
+}
+
+void screens_render_canvas(const composer_t *c, canvas_t *cv, uint32_t now_ms) {
+    page_t page = composer_page(c);
+    uint8_t r = c->redraw;
+    int repaint_title = (r & (CW_ALL | CW_STATUS)) != 0;
+    int repaint_body  = (r & (CW_ALL | CW_BODY)) != 0;
+    int repaint_knobs = (r & (CW_ALL | CW_KNOBS | CW_BODY)) != 0;
+    int repaint_msg   = (r & (CW_ALL | CW_TOAST)) != 0;
+
+    if (repaint_title) {
+        canvas_fill_rect(cv, 0, 0, CANVAS_W, CV_TITLE_H, cvcol(C_BLACK));
+        cv_title(cv, c, nav_page_name(page));
+    }
+    if (repaint_body) {
+        canvas_fill_rect(cv, 0, CV_BODY_Y, CANVAS_W, CV_BODY_H, cvcol(C_BLACK));
+        if (c->nav.help) cv_help(cv, c);
+        else if (composer_modal(c) != COMPOSER_MODAL_NONE) cv_modal(cv, c);
+        else cv_body(cv, c, page);
+    }
+    if (repaint_knobs) {
+        canvas_fill_rect(cv, 0, CV_KNOB_Y, CANVAS_W, CV_KNOB_H, cvcol(C_BLACK));
+        cv_knobs(cv, c);
+    }
+    if (repaint_msg) {
+        canvas_fill_rect(cv, 0, CV_MSG_Y, CANVAS_W, CV_MSG_H, cvcol(C_BLACK));
+        cv_message(cv, c, now_ms, "HOLD HOME FOR HELP");
+    }
 }

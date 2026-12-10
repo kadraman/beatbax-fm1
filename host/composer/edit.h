@@ -62,6 +62,14 @@ typedef enum {
     EDIT_NO_SEQUENCE,    /* the channel has no sequence */
     EDIT_SCALE_UNKNOWN,  /* the song's scale root/mode is not one this page can edit */
     EDIT_EFFECT_PARAMS,  /* the effect has parameters this page cannot edit */
+    /* Feature 012: section/form builder refusals */
+    EDIT_NOT_SECTIONAL,  /* song uses classic model, not structured */
+    EDIT_SECTION_SHAPE,  /* section has non-default role names or modifiers */
+    EDIT_FORM_MODS,      /* form has modifiers the builder cannot represent */
+    EDIT_NO_FORM,        /* song has no form */
+    EDIT_NO_SECTION,     /* song has no sections */
+    EDIT_NAME_SHAPE,     /* a name must be A-Z, 0-9 or _ and not start with a digit */
+    EDIT_NAME_TAKEN,     /* another entity already uses that name */
     EDIT_STATUS_COUNT
 } edit_status_t;
 
@@ -174,6 +182,23 @@ edit_status_t edit_pattern_set_effect(bax_song_t *song, size_t pat, size_t step,
 /* Move the note at `step` by `semitones` (clamped to the grid range). */
 edit_status_t edit_pattern_nudge(bax_song_t *song, size_t pat, size_t step, int semitones);
 
+/* Replace entry `ch` of the structured song's per-channel instrument list. */
+edit_status_t edit_auto_form_set_inst(bax_song_t *song, int ch, const char *name);
+
+/* Index of the instrument for channel `ch` in the auto-form list, or -1. */
+int edit_auto_form_inst_index(const bax_song_t *song, int ch);
+
+/* The note at `step` gets its own instrument switch (`inst <name>` before the
+ * head token). An empty name clears it. Only a note's first step can carry one. */
+edit_status_t edit_pattern_set_inst(bax_song_t *song, size_t pat, size_t step, const char *name);
+
+/* The instrument switch in force at `step` ("" = the channel default). */
+const char *edit_pattern_inst_at(const bax_pattern_t *pat, size_t step);
+
+/* Rename a pattern and every reference to it (sequences, section role parts,
+ * `channel => pat` lists). Refuses names the language cannot read back. */
+edit_status_t edit_pattern_rename(bax_song_t *song, size_t pat, const char *name);
+
 /* ---- Sequences / chain ---- */
 
 edit_status_t edit_seq_new(bax_song_t *song, size_t *idx_out);
@@ -192,6 +217,42 @@ edit_status_t edit_channel_set_inst(bax_song_t *song, int ch, size_t inst_idx);
 int edit_channel_inst_index(const bax_song_t *song, int ch);
 /* Index of the first pattern of the channel's sequence (or the channel's `pat`), or -1. */
 int edit_channel_first_pattern(const bax_song_t *song, int ch);
+
+/* ---- Song structure (feature 012): sections + forms ---- */
+
+/* Whole-song structural editability. Returns EDIT_OK when the song's sections
+   and forms can be represented by the builder; otherwise a named reason. */
+edit_status_t edit_song_editable(const bax_song_t *song);
+
+/* Classic -> structured migration. Creates one section with the four role
+   parts (each containing the channel's first pattern), a form referencing
+   that section, and channel auto routing.  The song MUST be classic
+   (channel -> seq, no existing sections/forms/auto). */
+edit_status_t edit_song_make_sectional(bax_song_t *song);
+
+/* Section ops. Roles are fixed: 0=mel, 1=harm, 2=bass, 3=perc. */
+edit_status_t edit_section_new(bax_song_t *song, size_t *idx_out);
+edit_status_t edit_section_remove(bax_song_t *song, size_t sec);
+edit_status_t edit_section_insert_pattern(bax_song_t *song, size_t sec, int role, size_t pos, size_t pat);
+edit_status_t edit_section_remove_pattern(bax_song_t *song, size_t sec, int role, size_t pos);
+edit_status_t edit_section_set_pattern(bax_song_t *song, size_t sec, int role, size_t pos, size_t pat);
+
+/* Form ops. */
+edit_status_t edit_form_new(bax_song_t *song, size_t *idx_out);
+edit_status_t edit_form_insert(bax_song_t *song, size_t form, size_t pos, size_t sec);
+edit_status_t edit_form_remove_at(bax_song_t *song, size_t form, size_t pos);
+edit_status_t edit_form_move(bax_song_t *song, size_t form, size_t from, size_t to);
+
+/* Channel auto routing. Sets `channel auto form <form_name> inst=<i1>|<i2>|<i3>|<i4>`
+   using the four channel default instruments. */
+edit_status_t edit_auto_form_set(bax_song_t *song, size_t form_idx);
+
+/* Role names for section parts. Fixed order: mel, harm, bass, perc. */
+#define EDIT_ROLE_COUNT 4
+extern const char *const edit_role_names[EDIT_ROLE_COUNT];
+
+/* Pattern count in a section's role part. 0 if the section or role doesn't exist. */
+int edit_section_role_pattern_count(const bax_song_t *song, size_t sec, int role);
 
 /* ---- Mix (transient monitoring state; never written to the song) ---- */
 
