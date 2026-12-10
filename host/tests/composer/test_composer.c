@@ -988,6 +988,7 @@ static void test_edit_sequences(void) {
 
 static void test_edit_sections_forms(void) {
     bax_song_t s;
+    bax_song_init(&s); /* edit_new_song builds on an initialised, empty song */
     CHECK_ST(edit_new_song(&s), EDIT_OK);
     CHECK(edit_song_editable(&s) == EDIT_OK);
     CHECK_ST(edit_song_make_sectional(&s), EDIT_OK);
