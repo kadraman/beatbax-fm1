@@ -1081,28 +1081,81 @@ static void test_builder_edges(void) {
         bax_section_part_t *mel = test_role_part(&s, "intro", "mel");
         CHECK(mel && mel->pattern_count == 1);
         if (mel) {
-            turn(&c, ENC_K3, 1); /* select the only tile */
+            /* One-tile lane: a plain turn only moves the cursor (tile -> the
+               "+" append slot -> back). It never edits and never appends. */
+            turn(&c, ENC_K3, 1); /* select tile 0 */
             CHECK(c.sec_pat == 0);
-            CHECK(mel->pattern_count == 1); /* selecting does not edit */
             CHECK(strcmp(mel->patterns[0], "mel_a") == 0);
-            turn(&c, ENC_K3, 1); /* mel_a -> mel_b */
-            CHECK(c.sec_pat == 0 && mel->pattern_count == 1);
-            CHECK(strcmp(mel->patterns[0], "mel_b") == 0);
-            turn(&c, ENC_K3, -1); /* back to mel_a */
-            CHECK(c.sec_pat == 0 && mel->pattern_count == 1);
+            turn(&c, ENC_K3, 1); /* the "+" slot */
+            CHECK(c.sec_pat == 1 && mel->pattern_count == 1);
             CHECK(strcmp(mel->patterns[0], "mel_a") == 0);
-            /* A counterclockwise turn with nothing selected picks the last
-               tile rather than dropping the index to -1. */
-            c.sec_pat = -1;
+            turn(&c, ENC_K3, -1); /* back to the tile */
+            CHECK(c.sec_pat == 0 && mel->pattern_count == 1);
+            /* EDIT+K3 cycles the selected tile's pattern, clamped: turning back
+               and forth changes that tile instead of appending tiles. */
+            composer_button(&c, BTN_EDIT, 1, 0);
+            turn(&c, ENC_K3, 1);
+            composer_button(&c, BTN_EDIT, 0, 0);
+            CHECK(mel->pattern_count == 1 && c.sec_pat == 0);
+            CHECK(strcmp(mel->patterns[0], "mel_a") != 0);
+            composer_button(&c, BTN_EDIT, 1, 0);
             turn(&c, ENC_K3, -1);
-            CHECK(c.sec_pat == 0);
-            /* EDIT+K3 is the explicit append. */
+            turn(&c, ENC_K3, 1);
+            composer_button(&c, BTN_EDIT, 0, 0);
+            CHECK(mel->pattern_count == 1 && c.sec_pat == 0);
+            /* EDIT+K3 on the "+" slot appends a tile. */
+            turn(&c, ENC_K3, 1); /* to "+" */
+            CHECK(c.sec_pat == 1 && mel->pattern_count == 1);
             composer_button(&c, BTN_EDIT, 1, 0);
             turn(&c, ENC_K3, 1);
             composer_button(&c, BTN_EDIT, 0, 0);
             CHECK(mel->pattern_count == 2);
             CHECK(c.sec_pat == 1);
         }
+    }
+
+    /* Three tiles in one role: the cursor reaches the middle tile, navigation
+       leaves the patterns untouched, and EDIT+K3 edits only the selected tile. */
+    {
+        bax_song_t s3;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "pat a1 = C4 . . .\npat a2 = D4 . . .\npat a3 = E4 . . .\n"
+                         "section intro use a1 . . .\n"
+                         "form main = intro\n"
+                         "channel auto form main inst=lead|lead|lead|lead\n", &s3));
+        composer_t c3;
+        composer_init(&c3, &s3);
+        g_now += 100;
+        bax_section_part_t *pm = test_role_part(&s3, "intro", "mel");
+        CHECK(pm != NULL);
+        if (pm) {
+            CHECK_ST(edit_section_insert_pattern(&s3, 0, 0, 1, 1), EDIT_OK);
+            CHECK_ST(edit_section_insert_pattern(&s3, 0, 0, 2, 2), EDIT_OK);
+            CHECK(pm->pattern_count == 3);
+            c3.sec_pat = -1;
+            turn(&c3, ENC_K3, 1); /* tile 0 */
+            CHECK(c3.sec_pat == 0);
+            turn(&c3, ENC_K3, 1); /* tile 1: the middle tile */
+            CHECK(c3.sec_pat == 1);
+            turn(&c3, ENC_K3, 1); /* tile 2 */
+            CHECK(c3.sec_pat == 2);
+            turn(&c3, ENC_K3, -1); /* back to the middle tile */
+            CHECK(c3.sec_pat == 1);
+            /* Navigation changed nothing. */
+            CHECK(strcmp(pm->patterns[0], "a1") == 0);
+            CHECK(strcmp(pm->patterns[1], "a2") == 0);
+            CHECK(strcmp(pm->patterns[2], "a3") == 0);
+            /* Editing the middle tile changes only that tile. */
+            composer_button(&c3, BTN_EDIT, 1, 0);
+            turn(&c3, ENC_K3, 1);
+            composer_button(&c3, BTN_EDIT, 0, 0);
+            CHECK(c3.sec_pat == 1);
+            CHECK(strcmp(pm->patterns[0], "a1") == 0);
+            CHECK(strcmp(pm->patterns[1], "a2") != 0);
+            CHECK(strcmp(pm->patterns[2], "a3") == 0);
+        }
+        bax_song_free(&s3);
     }
 
     /* A section a form still lists cannot be removed, and the refusal leaves

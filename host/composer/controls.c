@@ -119,7 +119,7 @@ static const char *const k_select[PG_COUNT] = {
     "NEXT WAVE PRESET (WAVE)", "NEW VIBRATO", "APPLY EFFECT", "NEW ARPEGGIO", "NEW SONG"
 };
 static const char *const k_edit[PG_COUNT] = {
-    "ADD TILE (+K3)", "REMOVE (+SELECT); MOVE (+CURSOR)", "HOLD (+SELECT); STAY (+KEY)", NULL, "SOLO (+SELECT)",
+    "PATTERN / APPEND (+K3)", "REMOVE (+SELECT); MOVE (+CURSOR)", "HOLD (+SELECT); STAY (+KEY)", NULL, "SOLO (+SELECT)",
     NULL, NULL, NULL, NULL, NULL
 };
 

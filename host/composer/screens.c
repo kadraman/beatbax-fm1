@@ -1048,6 +1048,8 @@ static void cv_song_knob_value(const composer_t *c, int k, char *buf, int cap) {
                 int pc = part ? (int)part->pattern_count : 0;
                 if (part && c->sec_pat >= 0 && c->sec_pat < pc)
                     bax_snprintf(buf, (size_t)cap, "%s", part->patterns[c->sec_pat]);
+                else if (c->sec_pat == pc)
+                    bax_snprintf(buf, (size_t)cap, "NEW");
                 else
                     bax_snprintf(buf, (size_t)cap, "(%d)", pc);
             } else {
@@ -1266,7 +1268,15 @@ static void cv_song(canvas_t *cv, const composer_t *c) {
                         if (sel_p) canvas_stroke_rect(cv, bx, y, slot_w, 18, cvcol(C_WHITE));
                         bx += slot_w + 2;
                     }
-                    if (pc == 0 && sel_role)
+                    /* The append position ("+" slot) is selectable, so show it
+                       when the cursor is on it (as on the Pattern screen). */
+                    if (r == c->role_cursor && c->sec_pat == pc && slot < 3 &&
+                        bx + slot_w <= CANVAS_W) {
+                        canvas_round_rect(cv, bx, y, slot_w, 18, 2, cvcol(C_DIM));
+                        canvas_text_small(cv, bx + slot_w / 2 - 2, y + 6, "+", cvcol(C_GREY));
+                        canvas_stroke_rect(cv, bx, y, slot_w, 18, cvcol(C_WHITE));
+                    }
+                    if (pc == 0 && sel_role && c->sec_pat != pc)
                         canvas_text_small(cv, 50, y + 6, "(EMPTY)", cvcol(C_DIM));
                     else if (pc > 3)
                         cv_text_fit(cv, CANVAS_W - 22, y + 6, 20, "+", cvcol(C_GREY), 1);
@@ -1720,7 +1730,7 @@ static void cv_help(canvas_t *cv, const composer_t *c) {
                 canvas_text_small(cv, 4, hy + 10, "PLAY: THIS PATTERN", cvcol(C_WHITE));
                 canvas_text_small(cv, 4, hy + 20, "K3 PAST LAST: NEW PATTERN", cvcol(C_WHITE));
                 return;
-            case PG_SONG:     hint = "K1 PAST LAST: NEW SECTION  EDIT+K3: ADD TILE"; break;
+            case PG_SONG:     hint = "K1 PAST LAST: NEW SEC  K3: TILE  EDIT+K3: PAT/+"; break;
             case PG_SEQUENCE: hint = "SELECT: ADD TILE"; break;
             default: break;
         }

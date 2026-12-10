@@ -158,7 +158,8 @@ static void clamp_state(composer_t *c) {
             const char *sn = f->section_names[c->sec_cursor];
             const bax_section_t *sec = bax_song_find_section(s, sn);
             int pc = sec ? edit_section_role_pattern_count(s, (size_t)(sec - s->sections), c->role_cursor) : 0;
-            if (c->sec_pat < -1 || c->sec_pat >= pc)
+            /* sec_pat may also be pc: the trailing "+" slot (append position). */
+            if (c->sec_pat < -1 || c->sec_pat > pc)
                 c->sec_pat = pc > 0 ? 0 : -1;
         } else {
             c->sec_pat = -1;
@@ -517,11 +518,13 @@ static void song_knob(composer_t *c, int k, int d) {
         c->sec_pat = -1;
         body(c);
     } else if (k == 2) {
-        /* K3: PATTERN. A turn only *selects* a tile while none is selected;
-           with a tile selected it cycles that tile's pattern. Selection never
-           edits and editing never moves the selection, so turning back and
-           forth on a one-tile role changes its pattern instead of appending
-           tiles (or dropping the index to -1). EDIT+K3 appends a tile. */
+        /* K3: PATTERN. A plain turn only moves the pattern cursor over the
+           existing tiles and the trailing "+" slot (the append position, as on
+           the Pattern screen); EDIT+K3 changes the selected tile's pattern, or
+           appends one when the "+" slot is selected. Navigation never edits and
+           editing never navigates, so every tile of a multi-tile role stays
+           reachable, and turning back and forth on a one-tile role cycles its
+           pattern instead of appending tiles. */
         if (c->sec_cursor < 0) { toast(c, "NO SECTION"); return; }
         const bax_form_t *f = &s->forms[c->form_cursor];
         const char *sn = f->section_names[c->sec_cursor];
@@ -530,32 +533,42 @@ static void song_knob(composer_t *c, int k, int d) {
         size_t sec_idx = (size_t)(sec - s->sections);
         int pc = edit_section_role_pattern_count(s, sec_idx, c->role_cursor);
         if (c->edit_down) {
-            /* EDIT+K3: add a tile for the current pattern. */
-            if (s->pattern_count == 0) { toast(c, "NO PATTERNS"); return; }
-            size_t pat = c->pat >= 0 ? (size_t)c->pat : 0;
-            edit_status_t st = edit_section_insert_pattern(c->song, sec_idx, c->role_cursor, (size_t)pc, pat);
-            if (st != EDIT_OK) { toast_status(c, st); return; }
-            c->sec_pat = (int16_t)pc;
-            done(c, EDIT_OK);
-            return;
-        }
-        if (pc == 0) { toast(c, "NO TILES: EDIT+K3 ADDS ONE"); return; }
-        if (c->sec_pat < 0 || c->sec_pat >= pc) {
-            /* Nothing selected: the turn only picks a tile. */
-            c->sec_pat = (int16_t)(d > 0 ? 0 : pc - 1);
-            body(c);
+            if (c->sec_pat < 0 || c->sec_pat > pc) {
+                /* Nothing selected yet: pick the first tile without editing. */
+                c->sec_pat = (int16_t)(pc > 0 ? 0 : pc);
+                body(c);
+                return;
+            }
+            if (c->sec_pat == pc) {
+                /* The "+" slot: append a tile for the current pattern. */
+                if (s->pattern_count == 0) { toast(c, "NO PATTERNS"); return; }
+                size_t pat = c->pat >= 0 ? (size_t)c->pat : 0;
+                edit_status_t st = edit_section_insert_pattern(c->song, sec_idx, c->role_cursor, (size_t)pc, pat);
+                if (st != EDIT_OK) { toast_status(c, st); return; }
+                c->sec_pat = (int16_t)pc; /* the tile just appended */
+                done(c, EDIT_OK);
+                return;
+            }
+            {
+                /* Cycle the selected tile's pattern. */
+                const bax_section_part_t *part = cur_role_part(c, c->role_cursor);
+                const char *cur = (part && c->sec_pat < (int)part->pattern_count)
+                                  ? part->patterns[c->sec_pat] : "";
+                const bax_pattern_t *cp = cur[0] ? bax_song_find_pattern(c->song, cur) : NULL;
+                int cur_idx = cp ? (int)(cp - c->song->patterns) : 0;
+                int new_idx = clampi(cur_idx + d, 0, (int)c->song->pattern_count - 1);
+                if (new_idx != cur_idx)
+                    done(c, edit_section_set_pattern(c->song, sec_idx, c->role_cursor,
+                                                     (size_t)c->sec_pat, (size_t)new_idx));
+                body(c);
+            }
             return;
         }
         {
-            const bax_section_part_t *part = cur_role_part(c, c->role_cursor);
-            const char *cur = (part && c->sec_pat < (int)part->pattern_count)
-                              ? part->patterns[c->sec_pat] : "";
-            const bax_pattern_t *cp = cur[0] ? bax_song_find_pattern(c->song, cur) : NULL;
-            int cur_idx = cp ? (int)(cp - c->song->patterns) : 0;
-            int new_idx = clampi(cur_idx + d, 0, (int)c->song->pattern_count - 1);
-            if (new_idx != cur_idx)
-                done(c, edit_section_set_pattern(c->song, sec_idx, c->role_cursor,
-                                                 (size_t)c->sec_pat, (size_t)new_idx));
+            int next;
+            if (c->sec_pat < 0) next = d > 0 ? 0 : (pc > 0 ? pc - 1 : 0);
+            else next = c->sec_pat + d;
+            c->sec_pat = (int16_t)clampi(next, 0, pc);
             body(c);
         }
     } else {
