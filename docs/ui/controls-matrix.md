@@ -9,8 +9,9 @@ on every page.
 The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the device.
 
 **EDIT combos** (they change what a knob does, so they are not in the knob table):
-Pattern `EDIT+K3` = rename the pattern, `EDIT+K4` = the note's own instrument switch;
-Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = move tile.
+Song builder `EDIT+K1` = change/append the tile's pattern; Pattern `EDIT+K3` = rename the
+pattern, `EDIT+K4` = the note's own instrument switch; Mix `EDIT+SELECT` = solo,
+Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = move tile.
 
 ## Raw button ids
 
@@ -43,7 +44,7 @@ Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = 
 | 5 | PAGE |
 | 6 | FINE |
 
-## SONG
+## SONG (classic song)
 
 | control | job |
 |---|---|
@@ -57,7 +58,7 @@ Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = 
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
-| EDIT | PATTERN / APPEND (+K3) |
+| EDIT | UNUSED HERE (unused here) |
 | PLAY | PLAY / STOP |
 | REC | REC (NOT YET: 007) |
 | SAVE | SAVE (NOT YET: 006) |
@@ -72,6 +73,36 @@ Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = 
 | MASTER | OUTPUT LEVEL |
 
 K1-K4 labels: TEMPO, STEPS/BAR, CHANNEL, INSTRUMENT
+
+## SONG (structured song)
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | OPEN PATTERN / ADD (+) |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | PATTERN (+K1) / RENAME (+CURSOR) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | PATTERN |
+| K2 | INSTRUMENT |
+| K3 | TEMPO |
+| K4 | FORM |
+| CURSOR | SECTION |
+| PAGE | ROLE |
+| FINE | FINE / COARSE STEP |
+| KEYS | AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: PATTERN, INSTRUMENT, TEMPO, FORM
 
 ## SEQUENCE
 
@@ -94,14 +125,14 @@ K1-K4 labels: TEMPO, STEPS/BAR, CHANNEL, INSTRUMENT
 | K1 | PATTERN |
 | K2 | OCTAVE |
 | K3 | BIND SEQ |
-| K4 | CHANNEL |
+| K4 | UNUSED HERE (unused here) |
 | CURSOR | TILE (EDIT: MOVE) |
-| PAGE | PAGE OF 8 TILES |
+| PAGE | CHANNEL |
 | FINE | FINE / COARSE STEP |
 | KEYS | AUDITION |
 | MASTER | OUTPUT LEVEL |
 
-K1-K4 labels: PATTERN, OCTAVE, BIND SEQ, CHANNEL
+K1-K4 labels: PATTERN, OCTAVE, BIND SEQ, UNUSED HERE
 
 ## PATTERN
 
@@ -156,7 +187,7 @@ K1-K4 labels: NOTE, LENGTH, PATTERN, EFFECT
 | K3 | INSTRUMENT |
 | K4 | LENGTH |
 | CURSOR | INSTRUMENT |
-| PAGE | UNUSED HERE (unused here) |
+| PAGE | PAGE OF 8 INSTRUMENTS |
 | FINE | FINE / COARSE STEP |
 | KEYS | AUDITION |
 | MASTER | OUTPUT LEVEL |
@@ -214,9 +245,9 @@ K1-K4 labels: LEVEL, MUTE, SOLO, CHANNEL
 | K1 | LEVEL |
 | K2 | DIRECTION |
 | K3 | PERIOD |
-| K4 | UNUSED HERE |
+| K4 | UNUSED HERE (unused here) |
 | CURSOR | WAVE SAMPLE (WAVE) |
-| PAGE | UNUSED HERE (unused here) |
+| PAGE | PAGE OF 16 SAMPLES |
 | FINE | FINE / COARSE STEP |
 | KEYS | AUDITION |
 | MASTER | OUTPUT LEVEL |

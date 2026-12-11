@@ -39,7 +39,8 @@ constructs are refused with a named reason (`unsupported chip: nes`,
 
 - **KNOB1–KNOB4** are the four parameter knobs **K1–K4**. Their job changes per screen and
   is always printed in the K1–K4 strip at the bottom of the screen, with its current value.
-- **SELECT** knob = cursor / select. **ALGORITHM** knob = page or scroll.
+- **SELECT** knob = cursor / select — on the Song builder it walks the sections.
+  **ALGORITHM** knob = page or scroll — on the Song builder it walks the role lanes.
   **PRESETS** knob = fine/coarse step — turn it once and the next K turn steps ×5
   (`STEP: COARSE (X5)`), turn it back for ×1.
 - **MASTER** pot = output volume. It is a monitor level, not part of the song.
@@ -94,13 +95,13 @@ Canonical frames of the bar are in
 | `ARP` | arpeggio page | — |
 | `GLO` | song settings page | `SEL` = **NEW SONG** |
 | `OCT−` `OCT+` | octave shift, `OCT±3` | — |
-| `EDIT` | modifier while held | Pattern: hold-step / stay · Sequence: remove tile | 
+| `EDIT` | modifier while held | Song builder: rename the section (`EDIT`+SELECT knob) · Pattern: hold-step / stay · Sequence: remove tile | 
 | `PLAY` | play / stop | Pattern: solo just this pattern (loops) |
 | `REC` | **stub** — `REC: COMING IN 007` | — |
 | `SAVE` | **stub** — `SAVE: NEEDS STORE (006)` | — |
 | K1–K4 | the screen's parameters | with `EDIT`: secondary job (see the screen) |
-| CURSOR knob | cursor / selection | Sequence `EDIT`+cursor = move tile |
-| PAGE knob | page of 16 steps / 8 tiles | — |
+| CURSOR knob | cursor / selection | Song builder: the section · Sequence `EDIT`+cursor = move tile |
+| PAGE knob | 16 steps · Sequence channel lane · 8 instruments · 16 wave samples | Song builder: the role lane |
 | FINE knob | fine / coarse (×5) step | — |
 | MASTER pot | output volume | — |
 | note keys | audition | Pattern: write a note and advance |
@@ -115,8 +116,8 @@ Every control has a job on every page or an explicit on-screen "unused here" mes
 | Screen | K1 · K2 · K3 · K4 | `SEL` · `EDIT` combos |
 |--------|-------------------|-----------------------|
 | SONG, classic | Tempo · Steps/bar · Channel · Instrument | make sectional (`SEL`) |
-| SONG, structured | Section · Role · Tile · Role instrument | open pattern (`SEL`) · tile = `EDIT`+K3 |
-| SEQUENCE | Tile pattern · Octave · Bind seq · Channel | add next pattern (`SEL`) · remove `EDIT`+`SEL`, move `EDIT`+cursor |
+| SONG, structured | Pattern tile · Role instrument · Tempo · Form | open pattern (`SEL`) · tile = `EDIT`+K1 · `+` tile = `SEL` adds a section (asks first) · section = SELECT knob, rename = `EDIT`+SELECT knob, role = ALGORITHM knob |
+| SEQUENCE | Tile pattern · Octave · Bind seq · — | add next pattern (`SEL`) · remove `EDIT`+`SEL`, move `EDIT`+cursor · PAGE = channel lane |
 | PATTERN | Note · Length · Pattern · Effect | clear step (`SEL`) · rename `EDIT`+K3, note's instrument `EDIT`+K4, hold `EDIT`+`SEL`, stay `EDIT`+key |
 | INSTRUMENT | Duty / Wave vol / Width · Volume · Instrument · Length | use for channel (`SEL`) |
 | MIX | Level · Mute · Solo · Channel | mute (`SEL`) · solo `EDIT`+`SEL` |
@@ -140,22 +141,30 @@ notice plus the four channel lanes; a **structured** song (`section`, `form`,
 
 **Converting.** On a classic song press `SEL`: the composer builds one section with a part per
 channel role (`mel`/`harm`/`bass`/`perc`), a one-section form, and the `channel auto` binding —
-then switches the screen to the builder (`STRUCTURED: ADD SECTIONS ON K1`). Everything you
+then switches the screen to the builder (`STRUCTURED: SECTIONS = CURSOR KNOB`). Everything you
 wrote keeps playing.
 
-**The builder (structured songs).**
+**The builder (structured songs).** The two movement knobs move the grid; the four K-knobs
+edit the cell under the cursor.
 
-- **K1 Section** — walk the form's section tiles; turn past the last one to append a new
-  empty section.
-- **K2 Role** — pick `MEL`, `HARM`, `BASS` or `PERC` (the Game Boy Beginner-Mode roles).
-- **K3 Pattern** — a plain turn only *moves* the tile cursor across the lane's tiles and the
-  trailing `+` slot. `EDIT`+K3 changes the selected tile's pattern, or appends a tile when
+- **SELECT knob (CURSOR)** — walk the form's section tiles, including the trailing `+`. The `+` is
+  a real stop: turning onto it changes nothing, and `SEL` there asks `NEW SECTION?` (the same
+  confirm card as a new pattern) before a section is added.
+- **ALGORITHM knob (PAGE)** — pick `MEL`, `HARM`, `BASS` or `PERC` (the Game Boy Beginner-Mode
+  roles).
+- **K1 Pattern** — a plain turn only *moves* the tile cursor across the lane's tiles and the
+  trailing `+` slot. `EDIT`+K1 changes the selected tile's pattern, or appends a tile when
   the `+` slot is selected. Navigation never edits and editing never navigates, so every
   tile of a multi-tile role stays reachable.
-- **K4 Instrument** — the instrument the role's channel plays (the
+- **`EDIT` + the SELECT knob** renames the section under the cursor (`RENAME SECTION`, the same
+  character wheel as a pattern rename); every form that lists it follows the new name.
+- **K2 Instrument** — the instrument the role's channel plays (the
   `channel auto form … inst=…` list). Songs without `channel auto` answer
-  `K4: UNUSED HERE`.
-- **`SEL`** opens the selected pattern on the Pattern screen.
+  `K2: UNUSED HERE`.
+- **K3 Tempo** — the song's tempo, right where you need it while arranging. **K4 Form** switches
+  the form the builder shows when the song has more than one (`form f1 …`, `form f2 …`); a
+  single-form song has nothing to switch. Steps per bar lives on the `GLO` page.
+- **`SEL`** opens the selected pattern on the Pattern screen; on the `+` tile it adds a section.
 
 ![Structured song — form tiles and role lanes](ui/screenshots/song-structured.png)
 
@@ -166,14 +175,15 @@ optionally transposed (`:oct(n)`).
 
 | Control | Job |
 |---------|-----|
-| `SEL` | append the **next** pattern after the cursor |
+| `SEL` | ask which pattern to add (`ADD WHICH PATTERN?`, existing or `NEW PATTERN`) |
 | `EDIT`+`SEL` | remove the tile at the cursor |
 | `EDIT`+cursor | move the tile up/down the list |
 | K1 | change the tile's pattern |
 | K2 | transpose the tile by whole octaves (−3 … +3) |
 | K3 | bind the channel to a different sequence (advanced — normally leave it alone) |
-| K4 / cursor | channel |
-| PAGE | jump 8 tiles |
+| cursor | the tile within the lane (the row scrolls to follow) |
+| PAGE | the channel lane (moves down the four lanes) |
+| K4 | `UNUSED HERE` — the lane is moved with PAGE |
 
 On a **structured** song the Sequence screen shows the current section's role part instead:
 `K1` changes the tile's pattern, while `K2` and `K3` answer `UNUSED HERE` — section parts
@@ -251,9 +261,12 @@ whole song.
 
 ## Instrument screen
 
-K3 (or the cursor knob) picks the instrument; `SEL` assigns it to the selected channel.
-`K1` is the voice's primary parameter: **Duty** on pulse, **Wave vol** on wave, **Width**
-on noise.
+K3 (or the cursor knob) picks the instrument; the **PAGE knob jumps 8** through the song's
+instrument list. `SEL` assigns the selected instrument to the channel.
+`K1` is the voice's primary parameter: **Duty** on pulse, **Sample** on wave, **Width**
+on noise. On a wave instrument K1 edits the sample under the highlighted bar (all 16 or 32
+samples are drawn), the cursor walks the samples, PAGE jumps 16 of them and K2 is the wave
+volume, so the graph on the page is the editor: what you turn is what you see.
 
 | Voice | K1 | K2 | K4 |
 |-------|----|----|----|
@@ -273,7 +286,7 @@ to the song (`MUTE/SOLO: NOT SAVED` on the screen), so the file always keeps eve
 
 | Control | Job |
 |---------|-----|
-| K1 | instrument volume of the channel (the instrument's `vol`) |
+| K1 | instrument volume of the channel (the instrument's `vol`; a **wave** channel's level is its wave volume) |
 | K2 | mute / unmute |
 | K3 | solo / unsolo (exclusive — one channel at a time, overrides mute) |
 | K4 / cursor | channel |
@@ -300,10 +313,12 @@ hardware envelope. The graph on the instrument page redraws as you turn.
 
 ![Envelope page](ui/screenshots/envelope.png)
 
-**Wave draw** (the `ENV` page of a wave instrument). The wave channel plays 32 4-bit
-samples. K1 sets the sample under the cursor, the **cursor knob** moves the sample and the
-window auto-scrolls, K3 picks a preset (triangle / saw / square / sine), `SEL` steps to the
-next preset. Selecting the page jumps the cursor back to sample 0.
+**Wave draw** (the `ENV` page of a wave instrument). The wave channel plays 16 or 32 4-bit
+samples and the page draws them **all**, with the selected one outlined. K1 sets that sample,
+the **cursor knob** walks them one at a time and the **PAGE knob jumps 16**, K2 the wave
+volume, K3 picks a preset (triangle / saw / square / sine), `SEL` steps to the next preset.
+Selecting the page jumps the cursor back to sample 0. A pulse or noise instrument has no wave
+to draw, so `PAGE` there answers `PAGE: WAVE INSTRUMENT ONLY`.
 
 **Vibrato / Arpeggio.** `LFO` shapes the selected vibrato (`Depth`, `Rate`,
 `Waveform`), `ARP` the selected arpeggio (three semitone offsets, `OFF` = unused);
