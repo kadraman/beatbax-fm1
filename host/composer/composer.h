@@ -66,6 +66,8 @@ extern "C" {
 typedef enum {
     COMPOSER_MODAL_NONE = 0,
     COMPOSER_MODAL_NEW_PATTERN, /* "create a new pattern?" — SELECT = yes, HOME = no */
+    COMPOSER_MODAL_NEW_SECTION, /* "add a section to this form?" — SELECT = yes, HOME = no */
+    COMPOSER_MODAL_PICK_PATTERN, /* sequence insert: pick an existing pattern or NEW */
     COMPOSER_MODAL_RENAME       /* pattern name entry — SELECT = ok, HOME = cancel */
 } composer_modal_t;
 
@@ -118,6 +120,7 @@ typedef struct {
     uint32_t new_song_at;   /* when armed (ms) */
     uint8_t solo;          /* PLAY auditions just the current pattern */
     uint8_t modal;         /* composer_modal_t: dialog over the body */
+    uint8_t rename_section; /* 1: the rename dialog edits the section, not a pattern */
     char modal_name[BAX_MAX_NAME_LEN]; /* rename buffer */
     uint8_t modal_caret;   /* rename caret position */
     char status[16];        /* persistent status line ("" = none), e.g. "MAX 1234 US" */
