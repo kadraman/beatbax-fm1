@@ -23,6 +23,11 @@ The FM-1 panel is too small for comfortable `.bax` source editing. The product U
 - **SEQ** cycles the composer screens: Song → Sequence → Pattern → Instrument → Mix → Song.
 - **HOME** backs out one level. **Hold HOME** shows that screen’s help / control card.
 - **K1–K4** always bind to **four labeled on-screen parameters** on the current page.
+- **CURSOR** and **PAGE** are the movement encoders. On the Song builder's grid the `CURSOR`
+  knob moves along the sections (horizontal) and the `PAGE` knob down the role lanes (vertical),
+  so the four K-knobs stay on values. Elsewhere `PAGE` pages a list that is longer than the
+  screen (16 steps; the Sequence's channel lanes; 8 instruments; the wave samples, 16 or 32).
+  A control with nothing to move or page shows the unused response.
 - **Note keys** audition the selected instrument; on Pattern they enter notes (feature 005 / 007 detail).
 - **OCT- / OCT+** set entry / audition octave.
 - The **title bar** of every screen carries, left to right: the page name, the `EDIT` chip while the modifier is held, the octave shift as `OCT±n` (one letter can be misread as a digit — spell it), and the transport as a drawn icon (play triangle or stop square) followed by the word `PLAY` or `STOP`. Words on the bar are spelled out, not abbreviated to fit.
@@ -30,7 +35,11 @@ The FM-1 panel is too small for comfortable `.bax` source editing. The product U
 - **PLAY** starts/stops transport. **REC** arms record (behavior fully specified in 007; button may be labeled earlier).
 - **SAVE** is labeled on the panel; persistence behavior is specified in 006.
 - **MASTER** controls output level (ADC pot).
-- **SELECT** picks/confirms the highlighted item. **ENV, LFO, FX, ARP, GLO** jump to the Game Boy parameter pages those names map to (Envelope, Vibrato, Effects, Arpeggio, Settings). If a button has no meaning on the current screen, show an on-screen unused response — do not leave the control silent. (PRESETS, ALGORITHM and SCL do not exist as buttons on the device; see feature 005.)
+- **SELECT** picks/confirms the highlighted item — including a drawn `+` slot, which stands for
+  "add one" (Song builder section, pattern tile). **ENV, LFO, FX, ARP, GLO** jump to the Game Boy
+  parameter pages those names map to (Envelope, Vibrato, Effects, Arpeggio, Settings). If a button
+  has no meaning on the current screen, show an on-screen unused response — do not leave the control
+  silent. (PRESETS, ALGORITHM and SCL do not exist as buttons on the device; see feature 005.)
 - Draw **dirty regions** only when practical. Avoid full-screen redraw every frame.
 - Provide a first-run or help path so every control’s job on the current screen is discoverable without a computer.
 

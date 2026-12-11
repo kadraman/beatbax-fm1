@@ -54,7 +54,7 @@ so the icon is missing from this preview.
 |K1 PATTERN            P1|
 |K2 OCTAVE              0|
 |K3 BIND SEQ           S1|
-|K4 CHANNEL          CH 1|
+|K4 UNUSED HERE          |
 |HOLD HOME FOR HELP      |
 |                        |
 +------------------------+

@@ -268,8 +268,9 @@ pattern sounds different when you `PLAY` it.
 
 ![The wave-draw page (ENV on a wave instrument)](ui/screenshots/envelope.png)
 
-*On a wave instrument the envelope page is the 32-sample wave editor: `K1` sample value,
-`K2` wave volume, `K3` preset; the cursor knob walks the samples.*
+*On a wave instrument the envelope page is the wave editor: `K1` sample value,
+`K2` wave volume, `K3` preset; all 16 or 32 samples are drawn, the cursor knob walks them and
+the `ALGORITHM` knob jumps 16.*
 
 **If it does not work**
 
@@ -326,14 +327,14 @@ sound different from each other.
 5. Turn `K2` (`OCTAVE`) to transpose the whole tile up or down by octaves — a cheap way to
    get a variation without writing a new pattern.
 6. `EDIT`+`SEL` removes the tile at the cursor; `EDIT`+cursor moves a tile up or down the
-   list; `K4` switches channel.
+   list; `PAGE` moves down the four channel lanes (the cursor knob scrolls the row).
 
 ![Sequence screen: the channel's order list](ui/screenshots/sequence.png)
 
 *Each tile is one pattern; `:oct(n)` transposition is what `K2` writes. `SEL` appends,
 `EDIT`+`SEL` removes.*
 
-7. Repeat for channels 2, 3 and 4 with `K4` — a second pattern for the harmony, the bass
+7. Repeat for channels 2, 3 and 4 with `PAGE` — a second pattern for the harmony, the bass
    and the drums.
 
 **If it does not work**
@@ -354,21 +355,24 @@ using the section/form builder instead of four independent channel lists.
    (`mel`, `harm`, `bass`, `perc`) plus a one-section form, and the screen switches to the
    builder: `FORM F1` across the top, then the `MEL`, `HARM`, `BASS` and `PERC` lanes.
    Nothing you heard has changed.
-3. `K1` (`SECTION`) walks the form's tiles. Turn it past the last tile to **append** a new
-   empty section — do that twice, so you have three sections.
-4. `K2` (`ROLE`) picks a lane. `K3` (`PATTERN`) only *moves* the tile cursor along that lane
-   and past the trailing `+`; hold `EDIT` and turn `K3` to change the selected tile's
-   pattern, or to append a new tile when `+` is selected. Navigation and editing never
+3. The `SELECT` knob (`CURSOR`) walks the form's tiles. Turn it onto the trailing `+` tile and press
+   `SEL`: the composer asks `NEW SECTION?` — `SEL` adds it, `HOME` cancels. Do that twice, so you
+   have three sections. Turning onto `+` never creates anything by itself.
+4. The `ALGORITHM` knob (`PAGE`) picks a lane. `K1` (`PATTERN`) only *moves* the tile cursor
+   along that lane and past the trailing `+`; hold `EDIT` and turn `K1` to change the selected
+   tile's pattern, or to append a new tile when `+` is selected. Navigation and editing never
    happen by accident.
 5. Build a shape: section 1 = your A patterns, section 2 = the B patterns, section 3 = the
    A patterns again. `SEL` opens the selected pattern on the Pattern screen.
-6. `K4` sets which instrument the role's channel plays.
+6. `K2` sets which instrument the role's channel plays; `K3` is the tempo and `K4` switches the
+   form (when the song has more than one).
 7. `PLAY` and listen to the form: sections play in the order the form lists them.
 
 ![The Song builder: form tiles and four role lanes](ui/screenshots/song-structured.png)
 
 *`FORM F1` with four section tiles and the `+` append slot; below it the four role lanes,
-one per Game Boy voice. The bottom strip shows section, role, tile and role instrument.*
+one per Game Boy voice. The bottom strip shows the tile, the role's instrument, the tempo and
+the steps per bar.*
 
 ![The Sequence screen in a structured song](ui/screenshots/sequence-structured.png)
 
@@ -377,13 +381,13 @@ instead of a channel list.*
 
 **If it does not work**
 
-- `K4` answers `K4: UNUSED HERE`: the song has no `channel auto` binding, so the roles are
+- `K2` answers `K2: UNUSED HERE`: the song has no `channel auto` binding, so the roles are
   not routed to instruments. Use the Song screen's classic face or open the file in BeatBax
   Desktop to add `channel auto form …`.
-- `K3` edits instead of navigating (or the reverse): navigation is a plain turn, editing is
+- `K1` edits instead of navigating (or the reverse): navigation is a plain turn, editing is
   `EDIT`+turn.
 - A lane shows `(EMPTY)`: that role has no tile in this section yet — select `+` and
-  `EDIT`+`K3`.
+  `EDIT`+`K1`.
 
 **Checkpoint:** the Song screen shows a form of three sections and each role lane has tiles
 in at least two of them.
@@ -529,14 +533,18 @@ play
 
 | Control | Song | Sequence | Pattern | Instrument | Mix |
 |---------|------|----------|---------|------------|-----|
-| K1 | Tempo / Section | Tile pattern | Note | Duty · Wave vol · Width | Level |
-| K2 | Steps-bar / Role | Octave | Length | Volume | Mute |
-| K3 | Channel / Pattern | Bind seq | Pattern | Instrument | Solo |
-| K4 | Instrument | Channel | Effect | Length | Channel |
-| `SEL` | make sectional / open pattern | add next pattern | clear step | use for channel | mute |
+| K1 | Tempo / Pattern tile | Tile pattern | Note | Duty · Wave vol · Width | Level |
+| K2 | Steps-bar / Role instrument | Octave | Length | Volume | Mute |
+| K3 | Channel / Tempo | Bind seq | Pattern | Instrument | Solo |
+| K4 | Instrument / Form | — | Effect | Length | Channel |
+| `SEL` | make sectional / open pattern | add pattern (pick) | clear step | use for channel | mute |
 | `EDIT`+`SEL` | — | remove tile | hold step | — | solo |
-| `EDIT`+K3 | tile pattern (structured) | — | rename pattern | — | — |
+| `EDIT`+K1 | tile pattern (structured) | — | — | — | — |
+| `EDIT`+cursor | rename section (structured) | — | — | — | — |
+| `EDIT`+K3 | — | — | rename pattern | — | — |
 | `EDIT`+K4 | — | — | note's instrument | — | — |
+| `CURSOR` | Section | Tile | Step | Instrument | Channel |
+| `PAGE` | Role lane | Channel | Page of 16 steps | Page of 8 instruments | — |
 | `PLAY` | play song | play song | solo this pattern | play song | play song |
 
 Detail pages: `ENV` envelope / wave draw · `LFO` vibrato · `ARP` arpeggio · `FX` effects ·

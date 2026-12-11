@@ -99,12 +99,27 @@ typedef struct {
     uint8_t unused;    /* 1: the control has no meaning on this page (UI says so) */
 } ctl_job_t;
 
-/* Job of a control on a page. Total: every page x control has an entry. */
-ctl_job_t ctl_job(page_t page, ctl_control_t control);
+/* What the labels and jobs depend on beyond the page itself (feature 013).
+ *
+ *   voice      - bax_voice_type_t of the focused instrument (0 = unknown); only
+ *                pages whose K1-K4 labels follow the instrument use it.
+ *   structured - non-zero when the Song page is drawing the section/form
+ *                builder. The Song screen has two shapes, so its controls have
+ *                two maps: classic K1-K4 = tempo/steps/bar/channel/instrument,
+ *                structured K1-K4 = pattern/instrument/tempo/steps-bar with
+ *                CURSOR = section and PAGE = role.
+ *
+ * `NULL` means { BAX_VOICE_PULSE1, 0 } (pulse voice, classic song). */
+typedef struct {
+    int voice;
+    int structured;
+} ctl_ctx_t;
 
-/* K1-K4 labels (k = 0..3) for a page. `voice` is a bax_voice_type_t (0 unknown)
- * and matters only where the label depends on the instrument's voice. */
-const char *ctl_knob_label(page_t page, int k, int voice);
+/* Job of a control on a page. Total: every page x control has an entry. */
+ctl_job_t ctl_job(page_t page, ctl_control_t control, const ctl_ctx_t *ctx);
+
+/* K1-K4 labels (k = 0..3) for a page, resolved for the current context. */
+const char *ctl_knob_label(page_t page, int k, const ctl_ctx_t *ctx);
 
 const char *ctl_button_name(ctl_button_t b);
 const char *ctl_control_name(ctl_control_t control);
@@ -114,8 +129,9 @@ const char *ctl_control_name(ctl_control_t control);
 ctl_control_t ctl_help_control(int line);
 
 /* Text shown when a control with no job on the page is used. Writes e.g.
- * "ALGORITHM: UNUSED ON GAME BOY" into buf. */
-void ctl_unused_text(page_t page, ctl_control_t control, char *buf, int cap);
+ * "PAGE: UNUSED ON GAME BOY" into buf. */
+void ctl_unused_text(page_t page, ctl_control_t control, const ctl_ctx_t *ctx,
+                     char *buf, int cap);
 
 #ifdef __cplusplus
 }

@@ -234,6 +234,8 @@ edit_status_t edit_song_make_sectional(bax_song_t *song);
 /* Section ops. Roles are fixed: 0=mel, 1=harm, 2=bass, 3=perc. */
 edit_status_t edit_section_new(bax_song_t *song, size_t *idx_out);
 edit_status_t edit_section_remove(bax_song_t *song, size_t sec);
+/* Rename a section and every form reference to it (all or nothing). */
+edit_status_t edit_section_rename(bax_song_t *song, size_t sec, const char *name);
 edit_status_t edit_section_insert_pattern(bax_song_t *song, size_t sec, int role, size_t pos, size_t pat);
 edit_status_t edit_section_remove_pattern(bax_song_t *song, size_t sec, int role, size_t pos);
 edit_status_t edit_section_set_pattern(bax_song_t *song, size_t sec, int role, size_t pos, size_t pat);

@@ -1,6 +1,6 @@
 # Spec status index
 
-Next available feature number: **013**
+Next available feature number: **016**
 
 ## In flight (`specs/features/`)
 
@@ -9,6 +9,9 @@ Next available feature number: **013**
 | 006 | [store-usb-transfer](features/006-store-usb-transfer/) | draft | firmware | [#6](https://github.com/kadraman/beatbax-fm1/issues/6) | Flash store + host USB transfer of `.bax` |
 | 007 | [live-play-record](features/007-live-play-record/) | draft | firmware | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) | Keys, USB MIDI, REC into patterns |
 | 011 | [model-record-slimming](features/011-model-record-slimming/) | draft | song-model | [#24](https://github.com/kadraman/beatbax-fm1/issues/24) | Slim the song-model name/raw buffers (pointerize/interning) without changing output |
+| 013 | [song-navigation](features/013-song-navigation/) | in-progress | ui | [#30](https://github.com/kadraman/beatbax-fm1/issues/30) | Song builder: CURSOR/PAGE move the grid, K1-K4 edit values, shape-aware labels |
+| 014 | [page-knob-coverage](features/014-page-knob-coverage/) | in-progress | ui | [#31](https://github.com/kadraman/beatbax-fm1/issues/31) | PAGE pages the instrument list (8) and the wave editor's 16-sample window |
+| 015 | [panel-fixes](features/015-panel-fixes/) | in-progress | ui | [#32](https://github.com/kadraman/beatbax-fm1/issues/32) | Canvas instrument/wave drawing, legible knob values, Song K4 = form, Sequence PAGE = lane |
 
 ## Complete (`specs/complete/`)
 

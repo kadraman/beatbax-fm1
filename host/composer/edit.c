@@ -1432,6 +1432,56 @@ edit_status_t edit_section_new(bax_song_t *song, size_t *idx_out) {
     return EDIT_OK;
 }
 
+edit_status_t edit_section_rename(bax_song_t *song, size_t sec, const char *name) {
+    bax_section_t *s;
+    size_t need = 0, made = 0;
+    char **fresh = NULL;
+    if (!song || sec >= song->section_count) return EDIT_RANGE;
+    if (!pattern_name_ok(name)) return EDIT_NAME_SHAPE;
+    s = &song->sections[sec];
+    if (strcmp(s->name, name) == 0) return EDIT_OK;
+    for (size_t i = 0; i < song->section_count; i++) {
+        if (i != sec && strcmp(song->sections[i].name, name) == 0) return EDIT_NAME_TAKEN;
+    }
+
+    /* Forms reference sections by name, so every reference is replaced with a
+     * fresh copy: build them all first, then swap, so a failed allocation leaves
+     * the section and every form untouched. */
+    for (size_t f = 0; f < song->form_count; f++) {
+        for (size_t i = 0; i < song->forms[f].section_count; i++) {
+            if (strcmp(song->forms[f].section_names[i], s->name) == 0) need++;
+        }
+    }
+    if (need) {
+        fresh = (char **)bax_malloc(need * sizeof(char *));
+        if (!fresh) return EDIT_NOMEM;
+        for (size_t f = 0; f < song->form_count; f++) {
+            for (size_t i = 0; i < song->forms[f].section_count; i++) {
+                char *dup;
+                if (strcmp(song->forms[f].section_names[i], s->name) != 0) continue;
+                dup = bax_strdup(name);
+                if (!dup) {
+                    while (made) bax_free(fresh[--made]);
+                    bax_free(fresh);
+                    return EDIT_NOMEM;
+                }
+                fresh[made++] = dup;
+            }
+        }
+    }
+    made = 0;
+    for (size_t f = 0; f < song->form_count; f++) {
+        for (size_t i = 0; i < song->forms[f].section_count; i++) {
+            if (strcmp(song->forms[f].section_names[i], s->name) != 0) continue;
+            bax_free(song->forms[f].section_names[i]);
+            song->forms[f].section_names[i] = fresh[made++];
+        }
+    }
+    if (fresh) bax_free(fresh);
+    copy_str(s->name, sizeof(s->name), name);
+    return EDIT_OK;
+}
+
 edit_status_t edit_section_remove(bax_song_t *song, size_t sec) {
     if (sec >= song->section_count) return EDIT_NOT_FOUND;
     /* Forms list sections by name, so removing a section a form still plays
