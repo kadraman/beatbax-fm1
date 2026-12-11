@@ -18,6 +18,11 @@ Song → Sequence → Pattern → Instrument → Mix, the Song screen is the **s
 old Chain screen is called Sequence, the transport is a drawn icon plus `PLAY` / `STOP`, and the
 title bar shows the `EDIT` chip and the octave shift as `OCT±n`.
 
+Image name: this run used `beatbax-fm1-composer.bin` / `.fwsc`. The composer image is now built as
+`beatbax-fm1.bin` / `.fwsc` (the same image, renamed after this run), so substitute that name when
+re-running the commands below; the filenames in the rows stay as recorded. The image selector is
+`sh build.sh app` (`composer` is kept as an alias), so row 5's `build.sh composer` still runs.
+
 | # | Check | Pass / Fail | Notes |
 |---|--------|-------------|-------|
 | 1 | `make test-composer` passes (page order, controls table total, edit ops, canvas frames, pattern solo) | PASS (host) | 5,284 checks; `tools/test-composer.py` oracle clean |

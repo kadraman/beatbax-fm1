@@ -70,8 +70,8 @@ validated by [`../docs/hardware/checklist-010.md`](../docs/hardware/checklist-01
 `app/composer_app.c` is the hardware shell around the portable composer core in [`../host/composer/`](../host/composer/): it feeds buttons, encoders, note keys and the MASTER pot in as events, draws the screens through [`app/ui/gfx.c`](app/ui/gfx.c) (a dirty-run flush of a 24 x 20 character grid; no frame buffer), and compiles and streams the song with the feature 009 engine.
 
 ```bash
-make build            # -> app/build/beatbax-fm1-composer.bin
-BAX_POOL_BYTES=229376 sh app/build.sh composer   # change the engine pool (default 224 KiB, feature 010)
+make build            # -> app/build/beatbax-fm1.bin
+BAX_POOL_BYTES=229376 sh app/build.sh app   # change the engine pool (default 224 KiB, feature 010)
 ```
 
 The audio callback is the only writer of the stream and of the audition note; the main loop raises `rt_busy` (callback outputs silence) before it recompiles or frees the blob. A new song starts empty; loading and saving is feature 006. See [`../docs/hardware/checklist-005.md`](../docs/hardware/checklist-005.md) — **the hardware rows are unrun** and most buttons are unidentified.
@@ -116,11 +116,15 @@ The audio callback is the only writer of the stream and of the audition note; th
 ```bash
 export JIELI_TOOLCHAIN=~/.jieli/toolchain   # or your Windows/WSL path
 cd firmware/app
-sh build.sh
-# -> firmware/app/build/beatbax-fm1-player.bin
+sh build.sh                # product image (`app`, the graphical composer)
+# -> firmware/app/build/beatbax-fm1.bin
+sh build.sh player         # 004 device player    -> beatbax-fm1-player.bin
+sh build.sh selftest       # 009 engine self-test -> beatbax-fm1-selftest.bin
 sh build_loader.sh
 # -> firmware/app/build/ota.bin
 ```
+
+`composer` is accepted as an alias for `app`, so older notes and checklists still run.
 
 ### Callback-budget debug build (checklist row 11)
 
@@ -129,17 +133,17 @@ To read the on-device audio-callback cost directly on the panel, build with
 
 ```bash
 cd firmware/app
-GB_DEBUG_CAPTURE=1 sh build.sh
+GB_DEBUG_CAPTURE=1 sh build.sh player
 ```
 
 The player screen then shows a `MAX … US` line: the worst-case `player_fill` time
 across the whole song, in microseconds (24 ticks/µs). The budget is **2901 µs**
 (half a 256-frame block). Record the steady-state `MAX` value after a full pass.
-The normal build (`sh build.sh`) omits this readout.
+The normal build (`sh build.sh player`) omits this readout.
 
 ## Package and install
 
-`make package` (or `make package-player`) builds the update loader from the felucca-bsp
+`make package` (`-player` / `-selftest` for the diagnostic images) builds the update loader from the felucca-bsp
 source and packages with it — the reproducible path the emulator CI uses. For flashing real
 hardware, prefer Felucca 1.7.0’s known-good `ota.bin` (validated; our wrapped loader has
 not been validated on hardware yet):
@@ -148,13 +152,15 @@ not been validated on hardware yet):
 export AC79_SDK="$HOME/.jieli/ac79-sdk"
 # ota lives at app/known-good/felucca-ota.bin (from felucca-1.7.0.fwsc)
 python3 pack_with_felucca_ota.py \
-  build/beatbax-fm1-player.bin build/beatbax-fm1-player.fwsc --product FM-1_1001
+  build/beatbax-fm1.bin build/beatbax-fm1.fwsc --product FM-1_1001
 ```
 
-Upload `build/beatbax-fm1-player.fwsc` with **M-Flasher**. On a first install from
+Upload `build/beatbax-fm1.fwsc` with **M-Flasher**. On a first install from
 stock, let M-Flasher install the bootloader (m-bootloader) too; it adds recovery
 by holding **REC** on reboot. See [`../docs/hardware/recovery.md`](../docs/hardware/recovery.md).
-Expect USB product `BeatBax FM-1`.
+Expect USB product `BeatBax FM-1`. The two diagnostic images package the same way —
+`make package-player` (engine-free player; the emulator audio baseline) and
+`make package-selftest` (engine PASS/FAIL with pool, stack and RAM measurements).
 
 Optional (unvalidated): build our loader with `sh build_loader.sh` and package
 with `fm1pkg.py` + `build/ota.bin` as in felucca-bsp’s README.

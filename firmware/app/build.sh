@@ -7,23 +7,23 @@
 #   # Optional for packaging (see ../README.md):
 #   export AC79_SDK=/path/to/fw-AC79_AIoT_SDK
 #
-# Usage: build.sh [player|selftest|composer]
-#   player   (default)  device player                  -> build/beatbax-fm1-player.bin
-#   selftest            engine self-test               -> build/beatbax-fm1-selftest.bin
-#   composer            graphical composer             -> build/beatbax-fm1-composer.bin
+# Usage: build.sh [app|player|selftest]      (`composer` is kept as an alias for `app`)
+#   app      (default)  product image, the graphical composer -> build/beatbax-fm1.bin
+#   player              device player                         -> build/beatbax-fm1-player.bin
+#   selftest            engine self-test                      -> build/beatbax-fm1-selftest.bin
 #                       (BAX_POOL_BYTES=n sets the engine pool; default in composer_app.c)
 set -e
-IMAGE="${1:-player}"
+IMAGE="${1:-app}"
 TC="${JIELI_TOOLCHAIN:?JIELI_TOOLCHAIN must point at the JieLi pi32 toolchain (see firmware/README.md)}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/../.."
 BSP="$HERE/../third_party/felucca-bsp"
 OUT="$HERE/build"
 case "$IMAGE" in
+    app|composer) IMAGE=app ; NAME=beatbax-fm1 ;;
     player)   NAME=beatbax-fm1-player ;;
     selftest) NAME=beatbax-fm1-selftest ;;
-    composer) NAME=beatbax-fm1-composer ;;
-    *) echo "usage: build.sh [player|selftest|composer]" >&2; exit 2 ;;
+    *) echo "usage: build.sh [app|player|selftest]" >&2; exit 2 ;;
 esac
 
 if [ ! -f "$BSP/chip/crt0.S" ]; then
@@ -71,7 +71,7 @@ else
         POOL_DEF="-DBAX_POOL_BYTES=$BAX_POOL_BYTES"
     fi
     ENGINE_OBJS=""
-    if [ "$IMAGE" = "composer" ]; then
+    if [ "$IMAGE" = "app" ]; then
         # Feature 005: the composer core (host/composer, portable C), the panel graphics
         # (ui/gfx.c) and the app shell (composer_app.c) on top of the 009 engine.
         cc_pi32 $ENG_CFLAGS $POOL_DEF -I"$BSP/chip" -I"$BSP/boards/fm1" $RENDER_INC $COMPOSER_INC \

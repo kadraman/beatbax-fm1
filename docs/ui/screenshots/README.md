@@ -31,7 +31,7 @@ shape, so it cannot appear in the text preview in `docs/ui/screens.md`.
 ## Emulator captures (feature 012, T007)
 
 Device-side frames from `fm1-emu` running the packaged composer image
-(`firmware/app/build/beatbax-fm1-composer.fwsc`), in [`emulator/`](emulator/):
+(`firmware/app/build/beatbax-fm1.fwsc`), in [`emulator/`](emulator/):
 
 | File | Shows |
 |------|-------|
@@ -54,12 +54,12 @@ How they were made (Windows, with `FM1_EMU_DIR` set to the fm1-emu binaries; the
 
 ```powershell
 # page order (fast: no transport)
-fm1-emu --fwsc firmware/app/build/beatbax-fm1-composer.fwsc --ms 6000 `
+fm1-emu --fwsc firmware/app/build/beatbax-fm1.fwsc --ms 6000 `
   --keys '1200:SEQ,2200:SEQ,3200:SEQ,4200:SEQ,5200:SEQ' `
   --snap 1000,2000,3000,4000,5000,5800 --quiet
 
 # pattern solo (slow: allow ~3 minutes for 8 s emulated)
-fm1-emu --fwsc firmware/app/build/beatbax-fm1-composer.fwsc --ms 8000 `
+fm1-emu --fwsc firmware/app/build/beatbax-fm1.fwsc --ms 8000 `
   --keys '600:SEQ,900:SEQ,1600:PLAY,4500:PLAY' --snap 4000,7000 --quiet
 ```
 

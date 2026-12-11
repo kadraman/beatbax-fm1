@@ -47,10 +47,10 @@ GOLDEN_POOL := 4194304
 APP_DIR  := firmware/app
 BUILD    := $(APP_DIR)/build
 PRODUCT  := FM-1_1001
-# Default image: the current app. NAME_PLAYER (the device player) embeds grassland_dash
-# and is used for the emulator audio correlation. Names are product-stable: they no
-# longer carry the feature number that first shipped the image.
-NAME        := beatbax-fm1-composer
+# Default image: the composer app is the product, so it takes the product name.
+# NAME_PLAYER (the device player) embeds grassland_dash and is used for the emulator
+# audio correlation. Names are product-stable: no feature numbers in them.
+NAME        := beatbax-fm1
 NAME_PLAYER := beatbax-fm1-player
 NAME_SELFTEST := beatbax-fm1-selftest
 FWSC        := $(BUILD)/$(NAME).fwsc
@@ -81,8 +81,8 @@ help:
 	@echo "  make docs-pdf        print docs/*.pdf from the Markdown user guides"
 	@echo ""
 	@echo "Build (JieLi pi32 toolchain, WSL/Linux):"
-	@echo "  make build           build the composer image ($(NAME).bin)"
-	@echo "  make package         build + pack the composer ($(FWSC))"
+	@echo "  make build           build the product (composer) image ($(NAME).bin)"
+	@echo "  make package         build + pack the product ($(FWSC))"
 	@echo "  make build-player    build the device player ($(NAME_PLAYER).bin)"
 	@echo "  make package-player  build + pack the device player ($(FWSC_PLAYER))"
 	@echo "  make build-selftest  build the engine self-test ($(NAME_SELFTEST).bin)"
@@ -247,7 +247,7 @@ check-eol:
 	fi
 
 build: check-eol
-	cd $(APP_DIR) && sh ./build.sh composer
+	cd $(APP_DIR) && sh ./build.sh app
 
 build-player:
 	cd $(APP_DIR) && sh ./build.sh player
