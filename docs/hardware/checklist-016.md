@@ -1,7 +1,8 @@
 # Hardware checklist — feature 016 instrument details
 
 Results of the release gate for [`specs/complete/016-instrument-details/`](../../specs/complete/016-instrument-details/)
-([spec.md](../../specs/complete/016-instrument-details/spec.md)). Do not tick a row without running it.
+([spec.md](../../specs/complete/016-instrument-details/spec.md), issue
+[#34](https://github.com/kadraman/beatbax-fm1/issues/34)). Do not tick a row without running it.
 Host rows are verified; the **EMU** and **HW** rows (14–16) are signed PASS (2026-12-13).
 
 What 016 changes: the Instrument page previews the **envelope** (pulse/noise) with a duty or width

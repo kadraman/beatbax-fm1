@@ -82,7 +82,7 @@ Start with [specs/README.md](specs/README.md) and [specs/constitution.md](specs/
 | 013 | Song navigation (CURSOR/PAGE grid, K1–K4 values, shape-aware labels) | [#30](https://github.com/kadraman/beatbax-fm1/issues/30) | complete |
 | 014 | PAGE knob coverage (instrument list, wave editor) | [#31](https://github.com/kadraman/beatbax-fm1/issues/31) | complete |
 | 015 | Panel fixes (real graphics, legible values, form/lane maps) | [#32](https://github.com/kadraman/beatbax-fm1/issues/32) | in-progress |
-| 016 | Instrument details (envelope preview, SWEEP view, wave editing/bank, instrument type + rename/delete) | — | complete |
+| 016 | Instrument details (envelope preview, SWEEP view, wave editing/bank, instrument type + rename/delete) | [#34](https://github.com/kadraman/beatbax-fm1/issues/34) | complete |
 
 See [ROADMAP.md](ROADMAP.md) and [specs/STATUS.md](specs/STATUS.md).
 

@@ -26,7 +26,7 @@ Next available feature number: **017**
 | 012 | [shared-visual-vocabulary](complete/012-shared-visual-vocabulary/) | complete | ui | [#26](https://github.com/kadraman/beatbax-fm1/issues/26) | Adopt BeatBax 117 shared vocabulary: Song → Sequence → Pattern → Instrument → Mix, section/form Song screen, title-bar legend |
 | 013 | [song-navigation](complete/013-song-navigation/) | complete | ui | [#30](https://github.com/kadraman/beatbax-fm1/issues/30) | Song builder: CURSOR/PAGE move the grid, K1-K4 edit values, shape-aware labels |
 | 014 | [page-knob-coverage](complete/014-page-knob-coverage/) | complete | ui | [#31](https://github.com/kadraman/beatbax-fm1/issues/31) | PAGE pages the instrument list (8) and the wave editor's 16-sample window |
-| 016 | [instrument-details](complete/016-instrument-details/) | complete | ui | — | Envelope preview + rails, header fit, live SWEEP (sweep) view, wave editing + hUGETracker bank/picker/confirm, instrument type picker + rename/delete |
+| 016 | [instrument-details](complete/016-instrument-details/) | complete | ui | [#34](https://github.com/kadraman/beatbax-fm1/issues/34) | Envelope preview + rails, header fit, live SWEEP (sweep) view, wave editing + hUGETracker bank/picker/confirm, instrument type picker + rename/delete |
 
 ## Archive (`specs/archive/`)
 

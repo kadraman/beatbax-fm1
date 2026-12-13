@@ -6,7 +6,7 @@ status: complete
 authors: ["kadraman"]
 created: 2026-12-12
 updated: 2026-12-13
-issue: ""
+issue: "https://github.com/kadraman/beatbax-fm1/issues/34"
 area: ui
 ---
 
