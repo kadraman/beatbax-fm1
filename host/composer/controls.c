@@ -92,8 +92,9 @@ ctl_control_t ctl_help_control(int line) {
 /* ------------------------------------------------------------------------ */
 
 /* K1-K4 labels. Voice-dependent ones are patched in ctl_knob_label().
- * PG_SONG holds the CLASSIC map; a structured song's builder strip is
- * k_song_knobs_structured below (feature 013: the Song screen has two shapes). */
+ * PG_SONG and PG_SEQUENCE hold the CLASSIC maps; the two shape-dependent pages
+ * have their builder/section strips below (feature 013: the Song screen has two
+ * shapes; feature 015: so does the Sequence screen). */
 static const char *const k_knobs[PG_COUNT][4] = {
     /* PG_SONG       */ { "TEMPO", "STEPS/BAR", "CHANNEL", "INSTRUMENT" },
     /* PG_SEQUENCE   */ { "PATTERN", "OCTAVE", "BIND SEQ", "UNUSED HERE" },
@@ -119,6 +120,15 @@ static const char *song_page_label(int structured) { return structured ? "ROLE" 
 static const char *song_select_label(int structured) { return structured ? "OPEN PATTERN / ADD (+)" : "MAKE SECTIONAL"; }
 static const char *song_edit_label(int structured) { return structured ? "PATTERN (+K1) / RENAME (+CURSOR)" : NULL; }
 
+/* The Sequence page's two shapes (feature 015). On a structured song the lane is
+ * the current section's role part, so the tile's pattern is the only value: a
+ * part carries no per-tile octave and is not bound to a sequence by hand. The
+ * classic map's `OCTAVE` / `BIND SEQ` are refused on that shape, so the panel
+ * must not advertise them. */
+static const char *const k_seq_knobs_structured[4] = {
+    "PATTERN", "UNUSED HERE", "UNUSED HERE", "UNUSED HERE"
+};
+
 /* NULL = the control has no meaning on that page. */
 static const char *const k_cursor[PG_COUNT] = {
     "CHANNEL", "TILE (EDIT: MOVE)", "STEP", "INSTRUMENT", "CHANNEL",
@@ -142,8 +152,9 @@ const char *ctl_knob_label(page_t page, int k, const ctl_ctx_t *ctx) {
     if (!ctx) ctx = &dflt;
     if ((unsigned)page >= (unsigned)PG_COUNT || k < 0 || k > 3) return "?";
     int voice = ctx->voice;
-    const char *s = (page == PG_SONG && ctx->structured) ? k_song_knobs_structured[k]
-                                                         : k_knobs[page][k];
+    const char *s = k_knobs[page][k];
+    if (page == PG_SONG && ctx->structured) s = k_song_knobs_structured[k];
+    else if (page == PG_SEQUENCE && ctx->structured) s = k_seq_knobs_structured[k];
     if (page == PG_ENV && ctx->sweep_view && voice == BAX_VOICE_PULSE1) {
         static const char *const sw[4] = { "TIME", "MODE", "SHIFT", "UNUSED HERE" };
         return sw[k];

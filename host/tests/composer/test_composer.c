@@ -327,49 +327,53 @@ static void test_controls(void) {
     for (size_t i = 0; i < sizeof(seen) / sizeof(seen[0]); i++) CHECK(seen[i] == 1);
 
     /* FR-004: every page x control has a job or an explicit unused response.
-       The Song page is checked in its builder shape, where PAGE/CURSOR work. */
+       The Song page is checked in its builder shape, where PAGE/CURSOR work, and
+       the Sequence page in both shapes (feature 015: its classic map advertises
+       OCTAVE / BIND SEQ, which a section part cannot carry). */
     int unused_total = 0;
     for (int p = 0; p < PG_COUNT; p++) {
-        int structured = (p == PG_SONG) ? 1 : 0;
-        for (int i = 0; i < CTL_HELP_LINES; i++) {
-            ctl_control_t c = ctl_help_control(i);
-            ctl_job_t j = ctl_job((page_t)p, c, ctx_for(BAX_VOICE_PULSE1, structured));
-            CHECK(j.label != NULL && j.label[0] != '\0');
-            if (j.unused) {
-                unused_total++;
-                char buf[64];
-                ctl_unused_text((page_t)p, c, ctx_for(BAX_VOICE_PULSE1, structured), buf, sizeof(buf));
-                CHECK(strlen(buf) > 6 && strstr(buf, ctl_control_name(c)) == buf);
+        int shapes = (p == PG_SONG || p == PG_SEQUENCE) ? 2 : 1;
+        for (int structured = 0; structured < shapes; structured++) {
+            for (int i = 0; i < CTL_HELP_LINES; i++) {
+                ctl_control_t c = ctl_help_control(i);
+                ctl_job_t j = ctl_job((page_t)p, c, ctx_for(BAX_VOICE_PULSE1, structured));
+                CHECK(j.label != NULL && j.label[0] != '\0');
+                if (j.unused) {
+                    unused_total++;
+                    char buf[64];
+                    ctl_unused_text((page_t)p, c, ctx_for(BAX_VOICE_PULSE1, structured), buf, sizeof(buf));
+                    CHECK(strlen(buf) > 6 && strstr(buf, ctl_control_name(c)) == buf);
+                }
             }
-        }
-        /* FR-003: K1-K4 are four labeled parameters on every page, for every voice. */
-        for (int k = 0; k < 4; k++) {
-            for (int v = 0; v <= BAX_VOICE_NOISE; v++) {
-                const char *l = ctl_knob_label((page_t)p, k, ctx_for(v, structured));
-                CHECK(l[0] != '\0' && l[0] != '@' && strcmp(l, "?") != 0);
+            /* FR-003: K1-K4 are four labeled parameters on every page, for every voice. */
+            for (int k = 0; k < 4; k++) {
+                for (int v = 0; v <= BAX_VOICE_NOISE; v++) {
+                    const char *l = ctl_knob_label((page_t)p, k, ctx_for(v, structured));
+                    CHECK(l[0] != '\0' && l[0] != '@' && strcmp(l, "?") != 0);
+                }
+                ctl_control_t kc = { CTL_ENCODER, (uint8_t)k };
+                /* A knob may be explicitly unused ("UNUSED HERE" is what the panel
+                   shows for it); everything else must have a job. */
+                ctl_job_t kj = ctl_job((page_t)p, kc, ctx_for(BAX_VOICE_PULSE1, structured));
+                CHECK(kj.label[0] != '\0' && kj.label[0] != '@');
+                if (kj.unused) {
+                    CHECK(strcmp(ctl_knob_label((page_t)p, k, ctx_for(BAX_VOICE_PULSE1, structured)),
+                                 "UNUSED HERE") == 0);
+                }
             }
-            ctl_control_t kc = { CTL_ENCODER, (uint8_t)k };
-            /* A knob may be explicitly unused ("UNUSED HERE" is what the panel
-               shows for it); everything else must have a job. */
-            ctl_job_t kj = ctl_job((page_t)p, kc, ctx_for(BAX_VOICE_PULSE1, structured));
-            CHECK(kj.label[0] != '\0' && kj.label[0] != '@');
-            if (kj.unused) {
-                CHECK(strcmp(ctl_knob_label((page_t)p, k, ctx_for(BAX_VOICE_PULSE1, structured)),
-                             "UNUSED HERE") == 0);
+            /* Controls that always work. */
+            static const ctl_button_t always[] = { BTN_SEQ, BTN_HOME, BTN_ENV, BTN_LFO, BTN_FX,
+                                                   BTN_ARP, BTN_GLO, BTN_OCT_DOWN, BTN_OCT_UP,
+                                                   BTN_PLAY, BTN_REC, BTN_SAVE };
+            for (size_t a = 0; a < sizeof(always) / sizeof(always[0]); a++) {
+                ctl_control_t bc = { CTL_BUTTON, (uint8_t)always[a] };
+                CHECK(!ctl_job((page_t)p, bc, ctx_for(BAX_VOICE_PULSE1, structured)).unused);
             }
+            ctl_control_t keys = { CTL_NOTE_KEY, 0 };
+            ctl_control_t master = { CTL_MASTER, 0 };
+            CHECK(!ctl_job((page_t)p, keys, ctx_for(BAX_VOICE_PULSE1, structured)).unused &&
+                  !ctl_job((page_t)p, master, ctx_for(BAX_VOICE_PULSE1, structured)).unused);
         }
-        /* Controls that always work. */
-        static const ctl_button_t always[] = { BTN_SEQ, BTN_HOME, BTN_ENV, BTN_LFO, BTN_FX,
-                                               BTN_ARP, BTN_GLO, BTN_OCT_DOWN, BTN_OCT_UP,
-                                               BTN_PLAY, BTN_REC, BTN_SAVE };
-        for (size_t a = 0; a < sizeof(always) / sizeof(always[0]); a++) {
-            ctl_control_t bc = { CTL_BUTTON, (uint8_t)always[a] };
-            CHECK(!ctl_job((page_t)p, bc, ctx_for(BAX_VOICE_PULSE1, structured)).unused);
-        }
-        ctl_control_t keys = { CTL_NOTE_KEY, 0 };
-        ctl_control_t master = { CTL_MASTER, 0 };
-        CHECK(!ctl_job((page_t)p, keys, ctx_for(BAX_VOICE_PULSE1, structured)).unused &&
-              !ctl_job((page_t)p, master, ctx_for(BAX_VOICE_PULSE1, structured)).unused);
     }
     CHECK(unused_total > 0);
 
@@ -2618,6 +2622,66 @@ static void test_page_knob(void) {
         bax_song_free(&q);
     }
 
+    /* Sequence on a structured song: a section role part carries no per-tile
+       octave and is not bound to a sequence, so K2/K3 must say `UNUSED HERE`
+       instead of the classic `OCTAVE` / `BIND SEQ` (feature 015) — and no knob
+       may show a value it refuses to edit. */
+    {
+        bax_song_t q;
+        composer_t c;
+        static grid_t g;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "pat a = C4 . . .\npat b = E4 . . .\n"
+                         "section theme {\n  mel = a b\n  harm = a\n  bass = a\n  perc = a\n}\n"
+                         "form f1 = theme\n"
+                         "channel auto form f1 inst=lead|lead|lead|lead\n", &q));
+        composer_init(&c, &q);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_SEQUENCE);
+        CHECK(composer_page(&c) == PG_SEQUENCE);
+
+        /* The strip: K1 keeps its job, K2-K4 read `UNUSED HERE` and show nothing. */
+        render(&c, &g);
+        for (int k = 1; k < 4; k++) {
+            char row[GRID_COLS + 1];
+            row_text(&g, SCREEN_KNOB_FIRST_ROW + k, row);
+            CHECK(strncmp(row + 3, "UNUSED HERE", 11) == 0);
+            char val[24];
+            screens_knob_value(&c, k, val, sizeof(val));
+            CHECK(val[0] == '\0');
+        }
+        {
+            char row[GRID_COLS + 1], val[24];
+            row_text(&g, SCREEN_KNOB_FIRST_ROW, row);
+            CHECK(strncmp(row + 3, "PATTERN", 7) == 0);
+            screens_knob_value(&c, 0, val, sizeof(val));
+            CHECK(strcmp(val, "a") == 0); /* the selected tile's pattern */
+        }
+
+        /* Turning them reports the unused response, exactly as the strip says. */
+        c.now = g_now;
+        turn(&c, ENC_K2, 1);
+        CHECK(toast_is(&c, "K2: UNUSED HERE"));
+        turn(&c, ENC_K3, 1);
+        CHECK(toast_is(&c, "K3: UNUSED HERE"));
+
+        /* The classic song keeps its map: OCTAVE and BIND SEQ still edit. */
+        {
+            ctl_job_t j = ctl_job(PG_SEQUENCE, (ctl_control_t){ CTL_ENCODER, ENC_K2 },
+                                  ctx_for(BAX_VOICE_PULSE1, 1));
+            CHECK(j.unused);
+            CHECK(strcmp(j.label, "UNUSED HERE") == 0);
+            j = ctl_job(PG_SEQUENCE, (ctl_control_t){ CTL_ENCODER, ENC_K2 },
+                        ctx_for(BAX_VOICE_PULSE1, 0));
+            CHECK(!j.unused && strcmp(j.label, "OCTAVE") == 0);
+            j = ctl_job(PG_SEQUENCE, (ctl_control_t){ CTL_ENCODER, ENC_K3 },
+                        ctx_for(BAX_VOICE_PULSE1, 0));
+            CHECK(!j.unused && strcmp(j.label, "BIND SEQ") == 0);
+        }
+        bax_song_free(&q);
+    }
+
     /* Song builder: K4 switches the form (no more Steps/bar here). */
     {
         bax_song_t f;
@@ -3269,12 +3333,13 @@ static int print_matrix(void) {
         static const char *const env_suffix[4] = {
             " (pulse 1 envelope)", " (pulse 1 sweep)", " (pulse 2/noise envelope)", " (wave voice)"
         };
-        int variants = (p == PG_INSTRUMENT || p == PG_ENV) ? 4 : ((p == PG_SONG) ? 2 : 1);
+        int variants = (p == PG_INSTRUMENT || p == PG_ENV) ? 4
+                       : ((p == PG_SONG || p == PG_SEQUENCE) ? 2 : 1);
         for (int shape = 0; shape < variants; shape++) {
-            int structured = (p == PG_SONG) && shape == 1;
+            int structured = (p == PG_SONG || p == PG_SEQUENCE) && shape == 1;
             int voice = 0, sweep = 0;
             const char *suffix = "";
-            if (p == PG_SONG) {
+            if (p == PG_SONG || p == PG_SEQUENCE) {
                 suffix = structured ? " (structured song)" : " (classic song)";
             } else if (p == PG_INSTRUMENT) {
                 voice = instr_voice[shape];

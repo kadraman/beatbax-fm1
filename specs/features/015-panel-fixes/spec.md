@@ -24,7 +24,10 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
    row;
 5. *(revision 2026-12-12)* the **Instrument page changed its movement jobs by voice** — CURSOR/PAGE
    moved the instrument list on pulse/noise but the wave samples on a wave instrument, K3 duplicated
-   the instrument selection, and the noise graph never changed (it drew the envelope).
+   the instrument selection, and the noise graph never changed (it drew the envelope);
+6. *(revision 2026-12-13)* the **Sequence page advertised jobs it refuses** on a structured song —
+   the strip printed the classic `OCTAVE` / `BIND SEQ`, while the handlers answer
+   `K2/K3: UNUSED HERE`, and the value strip printed the section name under `BIND SEQ`.
 
 ## Problem
 
@@ -35,6 +38,7 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
 | 3 | Turning K4 on the Song builder edited Steps/bar | 013 put song settings on the last free knob instead of using it for the builder's own gap: a multi-`form` song has no way to select a form |
 | 4 | PAGE on Sequence jumped tiles; "did not move down" | `page_enc()` moved `tile` by `SEQ_TILES_PER_PAGE = 8` — the same axis as CURSOR and larger than the ~4 visible slots |
 | 5 | On the Instrument page, CURSOR/PAGE changed job when a wave instrument was selected (list ↔ samples) and K3 also selected instruments; the noise graph drew the envelope, so K1 (WIDTH) never changed it | `cursor_enc()`/`page_enc()` branched on `composer_voice()`; `instrument_knob()` case 2 was an instrument selector for every voice; `cv_inst_graph()` had no noise signature and ignored `noise_width`; an unset duty drew 5 % while the strip said 50 % |
+| 6 | On a structured song the Sequence strip printed `OCTAVE` and `BIND SEQ`, but turning those knobs answered `K2/K3: UNUSED HERE`, and the value strip showed the section name under `BIND SEQ` | `controls.c` had a structured map only for `PG_SONG`; `k_knobs[PG_SEQUENCE]` is the classic map, and the "every control has a job" test checked the Sequence page in its classic shape only |
 
 ## Requirements
 
@@ -88,6 +92,12 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
   hardware stops (12.5 / 25 / 50 / 75 %) so turning K1 is unmistakable.
 - **FR-018** *(superseded by 016 FR-001)*: the Instrument page's pulse/noise graph previews the
   envelope with a duty rail (pulse) or width bar (noise); there is no LFSR art.
+- **FR-019**: The Sequence page's K1–K4 map MUST follow the song's shape, resolved from the single
+  control table: classic keeps `PATTERN` / `OCTAVE` / `BIND SEQ` / `UNUSED HERE`, and a structured
+  song (whose lane is a section role part) is `PATTERN` only, with `K2`, `K3` and `K4` reading
+  `UNUSED HERE` and showing no value. `docs/ui/controls-matrix.md` MUST print both shapes, and
+  `make test-composer` MUST check the rendered strip and the knob values for both, so a knob can
+  never advertise a job its handler refuses.
 
 ### Non-goals
 
@@ -103,7 +113,8 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
   (CURSOR/PAGE = instrument list for pulse, noise **and** wave), K1 duty/width/wave-vol, K2
   volume/preset, K3 length, K4 unused, the ENV wave editor's sample walk, duty default 50 %,
   noise 7 ≠ 15 frames, the page block for a 10-instrument song, voice-aware ENV labels, Song K4
-  forms (single-form songs are a no-op), Sequence PAGE = channel lane and K4 unused.
+  forms (single-form songs are a no-op), Sequence PAGE = channel lane and K4 unused, and the
+  Sequence strip for both song shapes (FR-019).
 - **SC-003**: The regenerated screenshots show legible K1–K4 values (host frames, human check).
 - **SC-004**: `make test-engine` golden unchanged; `make canvas-doc` invariants pass.
 - **SC-005**: `docs/hardware/checklist-013.md` and `checklist-014.md` record the pass results and the

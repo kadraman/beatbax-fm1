@@ -379,7 +379,8 @@ the steps per bar.*
 ![The Sequence screen in a structured song](ui/screenshots/sequence-structured.png)
 
 *Once a song is structured, the Sequence screen shows the current section's role part
-instead of a channel list.*
+instead of a channel list: `K1` picks the tile's pattern and `K2`–`K4` read `UNUSED HERE`,
+because section parts are not transposed per tile and are not bound to a sequence by hand.*
 
 **If it does not work**
 
@@ -536,8 +537,8 @@ play
 | Control | Song | Sequence | Pattern | Instrument | Mix |
 |---------|------|----------|---------|------------|-----|
 | K1 | Tempo / Pattern tile | Tile pattern | Note | Duty · Sample · Width | Level |
-| K2 | Steps-bar / Role instrument | Octave | Length | Level / Wave vol | Mute |
-| K3 | Channel / Tempo | Bind seq | Pattern | Period / Preset picker | Solo |
+| K2 | Steps-bar / Role instrument | Octave (classic only) | Length | Level / Wave vol | Mute |
+| K3 | Channel / Tempo | Bind seq (classic only) | Pattern | Period / Preset picker | Solo |
 | K4 | Instrument / Form | — | Effect | Length (noise) / — | Channel |
 | `SEL` | make sectional / open pattern | add pattern (pick) | clear step | use for channel | mute |
 | `EDIT`+`SEL` | — | remove tile | hold step | — | solo |

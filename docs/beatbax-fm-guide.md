@@ -117,7 +117,8 @@ Every control has a job on every page or an explicit on-screen "unused here" mes
 |--------|-------------------|-----------------------|
 | SONG, classic | Tempo · Steps/bar · Channel · Instrument | make sectional (`SEL`) |
 | SONG, structured | Pattern tile · Role instrument · Tempo · Form | open pattern (`SEL`) · tile = `EDIT`+K1 · `+` tile = `SEL` adds a section (asks first) · section = SELECT knob, rename = `EDIT`+SELECT knob, role = ALGORITHM knob |
-| SEQUENCE | Tile pattern · Octave · Bind seq · — | add next pattern (`SEL`) · remove `EDIT`+`SEL`, move `EDIT`+cursor · PAGE = channel lane |
+| SEQUENCE, classic | Tile pattern · Octave · Bind seq · — | add next pattern (`SEL`) · remove `EDIT`+`SEL`, move `EDIT`+cursor · PAGE = channel lane |
+| SEQUENCE, structured | Tile pattern · — · — · — | add pattern (`SEL`, asks which) · remove `EDIT`+`SEL`, move `EDIT`+cursor · PAGE = channel lane |
 | PATTERN | Note · Length · Pattern · Effect | clear step (`SEL`) · rename `EDIT`+K3, note's instrument `EDIT`+K4, hold `EDIT`+`SEL`, stay `EDIT`+key |
 | INSTRUMENT | Duty / Level / Period · Sample / Wave vol / Preset · Width / Level / Period / Length · — | use for channel (`SEL`); `EDIT`+cursor = wave sample; `EDIT`+SEL = new, `EDIT`+K3 = rename, `EDIT`+K4 = delete |
 | MIX | Level · Mute · Solo · Channel | mute (`SEL`) · solo `EDIT`+`SEL` |
@@ -171,7 +172,7 @@ edit the cell under the cursor.
 ## Sequence screen — the order of patterns
 
 A sequence is one channel's order list (`channel N => inst X seq Y`): pattern tiles, each
-optionally transposed (`:oct(n)`).
+optionally transposed (`:oct(n)`). This is the **classic** face of the screen:
 
 | Control | Job |
 |---------|-----|
@@ -185,9 +186,10 @@ optionally transposed (`:oct(n)`).
 | PAGE | the channel lane (moves down the four lanes) |
 | K4 | `UNUSED HERE` — the lane is moved with PAGE |
 
-On a **structured** song the Sequence screen shows the current section's role part instead:
-`K1` changes the tile's pattern, while `K2` and `K3` answer `UNUSED HERE` — section parts
-carry no per-tile transposition and are not bound by hand.
+On a **structured** song the Sequence screen shows the current section's role part instead, and
+the strip says so: `K1` changes the tile's pattern, while `K2`, `K3` and `K4` read
+`UNUSED HERE` — a section part carries no per-tile transposition and is not bound by hand.
+`SEL`, `EDIT`+`SEL` and `EDIT`+cursor work as above.
 
 ![Sequence screen of a structured song](ui/screenshots/sequence-structured.png)
 

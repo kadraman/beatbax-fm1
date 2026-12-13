@@ -57,6 +57,14 @@
       default and duty/noise pixel checks, wave preview vs ENV cursor, matrix voice maps.
 - [x] T023 docs/specs: guide, tutorial, screenshots, `controls-matrix`, `specs/global/ui.md`,
       checklist-013/014 and the 014 re-test script updated to the uniform map.
+- [x] T024 *(2026-12-13)* Sequence page has a shape-aware K1–K4 map, from the one control table:
+      `controls.c` adds `k_seq_knobs_structured` (`PATTERN`, `UNUSED HERE`, `UNUSED HERE`,
+      `UNUSED HERE`) and selects it when `ctx.structured`; the panel used to print the classic
+      `OCTAVE` / `BIND SEQ` on a section role part, which `sequence_knob()` refuses.
+      `screens.c` drops the section name the old `BIND SEQ` strip printed under that label (and the
+      retired `K4 = CH n` value). `test_composer.c` checks both shapes of the page in the
+      "every control has a job" gate, in the matrix, and on the rendered strip (`render` +
+      `screens_knob_value`), so a classic-only map can no longer pass.
 - [x] T900 Regenerate `docs/ui/controls-matrix.md`, `docs/ui/screens.md` and every
       `docs/ui/screenshots/*.png` (including the new wave/noise frames), then the guides/PDFs.
 - [ ] T901 Re-run the EMU/HW rows in `docs/hardware/checklist-013.md` (row 14 and the re-test list)
