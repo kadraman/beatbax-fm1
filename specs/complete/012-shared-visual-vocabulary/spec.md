@@ -15,7 +15,7 @@ related:
 
 # Feature Specification: Shared visual composition vocabulary
 
-> **Partly superseded by feature 013** ([song-navigation](../../features/013-song-navigation/spec.md),
+> **Partly superseded by feature 013** ([song-navigation](../013-song-navigation/spec.md),
 > issue [#30](https://github.com/kadraman/beatbax-fm1/issues/30)): the Song builder's control map
 > below (K1–K4 = SECTION / ROLE / PATTERN / INSTRUMENT with `EDIT`+K3 editing a tile) is replaced by
 > **CURSOR = section, PAGE = role, K1 = pattern tile (`EDIT`+K1 edits/appends), K2 = role

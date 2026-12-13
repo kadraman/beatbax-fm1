@@ -21,7 +21,10 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
 2. the **K1–K4 values are unreadable** at arm's length (small font);
 3. **Song K4 = Steps/bar is meaningless** in the builder, where a *form* switch is missing instead;
 4. **Sequence PAGE does not move down** — it paged the same axis as CURSOR, by more than the visible
-   row.
+   row;
+5. *(revision 2026-12-12)* the **Instrument page changed its movement jobs by voice** — CURSOR/PAGE
+   moved the instrument list on pulse/noise but the wave samples on a wave instrument, K3 duplicated
+   the instrument selection, and the noise graph never changed (it drew the envelope).
 
 ## Problem
 
@@ -31,6 +34,7 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
 | 2 | K1–K4 values needed close inspection | `cv_knobs()` drew values in the 4 px-pitch small font in the 150–236 px strip |
 | 3 | Turning K4 on the Song builder edited Steps/bar | 013 put song settings on the last free knob instead of using it for the builder's own gap: a multi-`form` song has no way to select a form |
 | 4 | PAGE on Sequence jumped tiles; "did not move down" | `page_enc()` moved `tile` by `SEQ_TILES_PER_PAGE = 8` — the same axis as CURSOR and larger than the ~4 visible slots |
+| 5 | On the Instrument page, CURSOR/PAGE changed job when a wave instrument was selected (list ↔ samples) and K3 also selected instruments; the noise graph drew the envelope, so K1 (WIDTH) never changed it | `cursor_enc()`/`page_enc()` branched on `composer_voice()`; `instrument_knob()` case 2 was an instrument selector for every voice; `cv_inst_graph()` had no noise signature and ignored `noise_width`; an unset duty drew 5 % while the strip said 50 % |
 
 ## Requirements
 
@@ -49,11 +53,10 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
 - **FR-005**: On the Sequence page `PAGE` MUST move the channel lane (vertical); K4 MUST be unused
   and say so. CURSOR keeps scrolling the lane's tiles.
 - **FR-006**: No `.bax`, model or audio change; golden fingerprints unchanged.
-- **FR-007**: A wave instrument's own page MUST be a wave editor: K1 sets the sample under the
-  cursor, CURSOR walks the samples, PAGE jumps a 16-sample window, K2 is the wave volume, K3 selects
-  the instrument and K4 the length; the highlighted bar follows the cursor and the graph redraws on
-  every edit. The `ENV` page keeps its preset on K3.
-- **FR-008**: A pulse instrument's graph MUST show the duty square (so K1 changes what is drawn).
+- **FR-007** *(superseded by 016 FR-007)*: the wave editor is on `ENV`; the Instrument page shows a
+  dim sample cursor and edits with K1 + `EDIT`+CURSOR while bare CURSOR/PAGE stay the instrument list.
+- **FR-008** *(superseded by 016 FR-001)*: the pulse graph previews the envelope with a duty rail;
+  K1 changes the rail marker.
 - **FR-009**: Adding a section to a form MUST ask first (`NEW SECTION?` card, `SEL` = yes,
   `HOME` = no) instead of creating one on a single press.
 - **FR-010**: Adding a pattern to a channel's sequence MUST ask which pattern (`ADD WHICH
@@ -67,6 +70,24 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
   No hidden window.
 - **FR-013**: Mix `K1` MUST change a channel's level for every voice, including wave channels
   (whose level is the wave volume) — it previously edited `vol` only and did nothing there.
+- **FR-014**: The instrument header MUST show the page block when the list is longer than one PAGE
+  jump (`<pos>/<total> P<page>/<pages> <name>`, e.g. `9/10 P2/2`), so a jump of 8 is visible even
+  when the list clamps on its last instrument. The grid preview and the device canvas share the same
+  header text.
+- **FR-015**: The Envelope page MUST resolve `CURSOR`/`PAGE` jobs per voice in the control table:
+  a wave voice gets `WAVE SAMPLE` / `PAGE OF 16 SAMPLES`; a pulse/noise envelope page answers
+  `WAVE INSTRUMENT ONLY`. The Instrument page's jobs are the same for every voice (`INSTRUMENT` /
+  `PAGE OF 8 INSTRUMENTS`). `docs/ui/controls-matrix.md` MUST print both voice maps so the strip,
+  help card and matrix cannot claim a job the panel refuses.
+- **FR-016**: The wave graph's header MUST name the current 16-sample block on the `ENV` editor
+  (`WAVE <count> (<start>-<end>)`, e.g. `WAVE 32 (16-31)`); the Instrument page's preview shows
+  `WAVE <count>`. The cursor MUST be clamped to the instrument's own `wave.count` whenever the
+  selection changes.
+- **FR-017**: An unset duty (`duty_x1000 == 0`) MUST be drawn as the 50 % hardware duty (the value
+  the strip shows), and the Instrument page MUST draw one filled duty period plus the four
+  hardware stops (12.5 / 25 / 50 / 75 %) so turning K1 is unmistakable.
+- **FR-018** *(superseded by 016 FR-001)*: the Instrument page's pulse/noise graph previews the
+  envelope with a duty rail (pulse) or width bar (noise); there is no LFSR art.
 
 ### Non-goals
 
@@ -78,13 +99,17 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
 
 - **SC-001**: `docs/ui/screenshots/instrument.png` and `envelope.png` regenerate with the wave/
   envelope drawings and differ per voice (host frames).
-- **SC-002**: `make test-composer` covers: the wave graph follows the cursor, K1 edits a sample,
-  Song K4 switches forms (single-form songs are a no-op), Sequence PAGE moves the channel and K4
-  answers `K4: UNUSED HERE`.
+- **SC-002**: `make test-composer` / `make canvas-doc` cover: the uniform Instrument map
+  (CURSOR/PAGE = instrument list for pulse, noise **and** wave), K1 duty/width/wave-vol, K2
+  volume/preset, K3 length, K4 unused, the ENV wave editor's sample walk, duty default 50 %,
+  noise 7 ≠ 15 frames, the page block for a 10-instrument song, voice-aware ENV labels, Song K4
+  forms (single-form songs are a no-op), Sequence PAGE = channel lane and K4 unused.
 - **SC-003**: The regenerated screenshots show legible K1–K4 values (host frames, human check).
 - **SC-004**: `make test-engine` golden unchanged; `make canvas-doc` invariants pass.
 - **SC-005**: `docs/hardware/checklist-013.md` and `checklist-014.md` record the pass results and the
-  re-test rows for this fix.
+  re-test rows (013 row 14; 014 rows 5 and 8–10) for this fix, with the final header wording
+  (`WAVE <count> (<start>-<end>)`, `<pos>/<total> P<page>/<pages>`) and the voice-aware movement
+  labels.
 
 ## Assumptions
 
@@ -95,4 +120,4 @@ Fixes for what the real FM-1 showed while running the 013 and 014 checklists:
 
 - Issue: [#32](https://github.com/kadraman/beatbax-fm1/issues/32)
 - `docs/hardware/checklist-013.md`, `docs/hardware/checklist-014.md` (the pass that found these)
-- `specs/features/013-song-navigation/spec.md`, `specs/features/014-page-knob-coverage/spec.md`
+- `specs/complete/013-song-navigation/spec.md`, `specs/complete/014-page-knob-coverage/spec.md`

@@ -2,10 +2,10 @@
 title: "Song screen navigation: CURSOR/PAGE move the grid, K1-K4 edit values"
 id: 13
 slug: "song-navigation"
-status: in-progress
+status: complete
 authors: ["kadraman"]
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-13
 issue: "https://github.com/kadraman/beatbax-fm1/issues/30"
 area: ui
 ---
@@ -170,7 +170,7 @@ _None: the PAGE-coverage question moved to feature 014 (issue #31), which is imp
 ## References
 
 - Issue: [#30](https://github.com/kadraman/beatbax-fm1/issues/30)
-- `specs/features/014-page-knob-coverage/spec.md` (PAGE also pages the wave window and instruments)
+- `specs/complete/014-page-knob-coverage/spec.md` (PAGE also pages the wave window and instruments)
 - `specs/complete/005-graphical-composer/spec.md` D2/D3 (panel map, encoder remap)
 - `specs/complete/012-shared-visual-vocabulary/spec.md` (Song = section/form builder)
 - `specs/global/ui.md`, `specs/global/hardware.md` (control contracts)

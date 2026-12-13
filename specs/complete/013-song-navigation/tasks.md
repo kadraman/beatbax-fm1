@@ -86,5 +86,5 @@
 - [x] T902 Update `specs/STATUS.md` (row 013, next number 014).
 - [x] T903 Write `docs/hardware/checklist-013.md` (host + EMU rows recorded; HW rows left unticked).
 - [x] T904 Run `make test` (host suite) and `make test-engine` — golden fingerprints unchanged.
-- [ ] T905 When the hardware rows are signed, move this folder to `specs/complete/013-song-navigation/`
-      and update `specs/STATUS.md`.
+- [x] T905 When the hardware rows are signed, move this folder to `specs/complete/013-song-navigation/`
+      and update `specs/STATUS.md`. (2026-12-13: row 14 signed PASS on the 015 image.)

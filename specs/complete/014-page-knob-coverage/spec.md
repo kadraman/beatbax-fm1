@@ -2,10 +2,10 @@
 title: "PAGE knob coverage: wave editor window and instrument list"
 id: 14
 slug: "page-knob-coverage"
-status: in-progress
+status: complete
 authors: ["kadraman"]
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-13
 issue: "https://github.com/kadraman/beatbax-fm1/issues/31"
 area: ui
 ---
@@ -93,12 +93,24 @@ the window scrolled to 16–31; `PAGE` -1 returns cursor and window to 0.
 
 ## Requirements
 
+> **Amended by feature 015** (panel fixes). 015 FR-012 retired the hidden 16-sample window:
+> the wave editor draws the **whole** wave (16 or 32 samples) and `PAGE` walks the cursor by 16
+> (`wave_scroll` stays 0), so FR-002's "drawn window" wording and the rows that quote it are
+> read as "current 16-sample block". 015 FR-015 makes the movement labels voice-aware and
+> prints both voice maps in `docs/ui/controls-matrix.md`. **015 revision (2026-12-12):** the
+> Instrument page is the same inspector for every voice — `CURSOR`/`PAGE` always move the
+> instrument list; the wave sample walk is on `ENV` only. The list-paging requirements
+> (FR-001 / FR-004) are unchanged.
+
 ### Functional requirements
 
 - **FR-001**: On `PG_INSTRUMENT`, `PAGE` MUST move the instrument cursor by 8, clamped to
   `[0, instrument_count - 1]`, reusing `instrument_select_knob()` semantics (clamp + redraw).
+  On a **wave** instrument the page is a wave editor instead (015 FR-007): `PAGE` walks the
+  samples by 16 and `K3` selects the instrument.
 - **FR-002**: On `PG_ENV` with a wave voice, `PAGE` MUST move `wave_cursor` by 16 samples, clamped to
-  `[0, 31]`, and set `wave_scroll` so the cursor's 16-sample window is drawn.
+  `[0, 31]`, and set `wave_scroll` so the cursor's 16-sample window is drawn. *(As amended by 015
+  FR-012: the whole wave is drawn and `wave_scroll` stays 0; the header names the current block.)*
 - **FR-003**: On `PG_ENV` with a non-wave voice, `PAGE` MUST show an on-screen reason
   (`PAGE: WAVE INSTRUMENT ONLY`) and change nothing.
 - **FR-004**: Both jobs MUST be declared in `host/composer/controls.c` (`k_page`) so the K1–K4 strip,
@@ -136,7 +148,7 @@ the window scrolled to 16–31; `PAGE` -1 returns cursor and window to 0.
 ## References
 
 - Issue: [#31](https://github.com/kadraman/beatbax-fm1/issues/31)
-- `specs/features/013-song-navigation/spec.md` (the open question this answers)
+- `specs/complete/013-song-navigation/spec.md` (the open question this answers)
 - `specs/global/ui.md` (CURSOR/PAGE movement rule; no silent controls)
 - `docs/beatbax-fm-guide.md` (Detail pages; Instrument screen)
 

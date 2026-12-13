@@ -79,6 +79,10 @@ Start with [specs/README.md](specs/README.md) and [specs/constitution.md](specs/
 | 010 | Production on-device song-memory budget | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | complete |
 | 011 | Slim the song-model name/raw buffers | [#24](https://github.com/kadraman/beatbax-fm1/issues/24) | draft |
 | 012 | Shared visual vocabulary (page order, Song builder, title bar) | [#26](https://github.com/kadraman/beatbax-fm1/issues/26) | complete |
+| 013 | Song navigation (CURSOR/PAGE grid, K1–K4 values, shape-aware labels) | [#30](https://github.com/kadraman/beatbax-fm1/issues/30) | complete |
+| 014 | PAGE knob coverage (instrument list, wave editor) | [#31](https://github.com/kadraman/beatbax-fm1/issues/31) | complete |
+| 015 | Panel fixes (real graphics, legible values, form/lane maps) | [#32](https://github.com/kadraman/beatbax-fm1/issues/32) | in-progress |
+| 016 | Instrument details (envelope preview, SWEEP view, wave editing/bank, instrument type + rename/delete) | — | complete |
 
 See [ROADMAP.md](ROADMAP.md) and [specs/STATUS.md](specs/STATUS.md).
 
@@ -93,9 +97,9 @@ Feature 012 aligned the page order and the Song screen with BeatBax's shared vis
 | Song | start screen; SEQ cycles back to it | section/form builder (form + role lanes, classic-song notice) |
 | Sequence | SEQ | per-channel sequence tiles |
 | Pattern | SEQ, or SELECT on a lane | step cells; note keys write notes |
-| Instrument | SEQ | duty, envelope, sweep, noise width |
+| Instrument | SEQ | instrument list (SELECT/PAGE), envelope preview + rail; wave sample editing (K1, EDIT+CURSOR) and preset picker; `EDIT`+SEL = new (pick type), `EDIT`+K3 = rename, `EDIT`+K4 = delete |
 | Mix | SEQ | transient mute and solo (never saved), instrument volume |
-| Envelope | ENV | envelope graph; draw the waveform on a wave instrument |
+| Envelope | ENV | envelope editor (pulse/noise level = the hardware envelope start); Pulse 1 `SEL` = live SWEEP; wave editor (sample, volume, preset picker + replace confirm) |
 | Vibrato | LFO | vibrato effect parameters |
 | Arpeggio | ARP | arpeggio effect parameters |
 | Effects | FX | named-effect picker |

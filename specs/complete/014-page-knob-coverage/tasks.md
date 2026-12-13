@@ -37,5 +37,5 @@
       `specs/STATUS.md` (row 014, next number 015).
 - [x] T902 Write `docs/hardware/checklist-014.md` (host rows recorded; EMU/HW left unticked).
 - [x] T903 Run `make test` — composer suite green, engine golden unchanged.
-- [ ] T904 When the hardware rows are signed, move this folder to `specs/complete/014-page-knob-coverage/`
-      and update `specs/STATUS.md`.
+- [x] T904 When the hardware rows are signed, move this folder to `specs/complete/014-page-knob-coverage/`
+      and update `specs/STATUS.md`. (2026-12-13: rows 8–10 signed PASS on the 015 image.)
