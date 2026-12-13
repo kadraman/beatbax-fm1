@@ -54,7 +54,7 @@ so the icon is missing from this preview.
 |K1 PATTERN            P1|
 |K2 OCTAVE              0|
 |K3 BIND SEQ           S1|
-|K4 CHANNEL          CH 1|
+|K4 UNUSED HERE          |
 |HOLD HOME FOR HELP      |
 |                        |
 +------------------------+
@@ -88,10 +88,10 @@ so the icon is missing from this preview.
 |INSTRUMENT    OCT+0 STOP|
 |1/4 LEAD          PULSE1|
 |                        |
-|DUTY       50%          |
-|VOLUME    AUTO          |
-|LENGTH     OFF          |
-|ENV 12 DOWN 1           |
+|                        |
+|                        |
+|                        |
+|                        |
 |                        |
 |                        |
 |ENVELOPE (COL = 1 STEP) |
@@ -100,9 +100,9 @@ so the icon is missing from this preview.
 |                        |
 |                        |
 |K1 DUTY              50%|
-|K2 VOLUME           AUTO|
-|K3 INSTRUMENT       LEAD|
-|K4 LENGTH            OFF|
+|K2 LEVEL              12|
+|K3 PERIOD              1|
+|K4 UNUSED HERE          |
 |HOLD HOME FOR HELP      |
 |                        |
 +------------------------+
@@ -113,17 +113,17 @@ so the icon is missing from this preview.
 |MUTE/SOLO: NOT SAVED    |
 |                        |
 |1 LEAD                  |
-|  ########  15  ON      |
+|  ########  12  ON      |
 |2 HARMONY               |
-|  ########  15  ON      |
+|  ########  10  ON      |
 |3 BASS                  |
 |  ######## 100  ON      |
 |4 HAT                   |
-|  ########  15  MUTE    |
+|  ########  10  MUTE    |
 |                        |
 |                        |
 |                        |
-|K1 LEVEL              15|
+|K1 LEVEL              12|
 |K2 MUTE               ON|
 |K3 SOLO              OFF|
 |K4 CHANNEL          CH 1|
@@ -133,21 +133,21 @@ so the icon is missing from this preview.
 
 [ENVELOPE]
 +------------------------+
-|ENVELOPE      OCT+0 STOP|
+|WAVE          OCT+0 STOP|
 |3/4 BASS            WAVE|
 |                        |
-|WAVE VOL  100%          |
-|VOLUME    100%          |
-|LENGTH     OFF          |
+|                        |
+|                        |
+|                        |
 |                        |
 |                        |
 |                        |
 |WAVE 32 (0-15)          |
-|             #######    |
-|     ###############    |
+|    #######             |
+|    ###############     |
 |                        |
 |CURSOR PICKS A SAMPLE   |
-|K1 SAMPLE            0=0|
+|K1 SAMPLE           0=15|
 |K2 WAVE VOL         100%|
 |K3 PRESET       TRIANGLE|
 |K4 UNUSED HERE          |

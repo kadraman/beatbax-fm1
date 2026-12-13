@@ -39,7 +39,8 @@ constructs are refused with a named reason (`unsupported chip: nes`,
 
 - **KNOB1–KNOB4** are the four parameter knobs **K1–K4**. Their job changes per screen and
   is always printed in the K1–K4 strip at the bottom of the screen, with its current value.
-- **SELECT** knob = cursor / select. **ALGORITHM** knob = page or scroll.
+- **SELECT** knob = cursor / select — on the Song builder it walks the sections.
+  **ALGORITHM** knob = page or scroll — on the Song builder it walks the role lanes.
   **PRESETS** knob = fine/coarse step — turn it once and the next K turn steps ×5
   (`STEP: COARSE (X5)`), turn it back for ×1.
 - **MASTER** pot = output volume. It is a monitor level, not part of the song.
@@ -94,13 +95,13 @@ Canonical frames of the bar are in
 | `ARP` | arpeggio page | — |
 | `GLO` | song settings page | `SEL` = **NEW SONG** |
 | `OCT−` `OCT+` | octave shift, `OCT±3` | — |
-| `EDIT` | modifier while held | Pattern: hold-step / stay · Sequence: remove tile | 
+| `EDIT` | modifier while held | Song builder: rename the section (`EDIT`+SELECT knob) · Pattern: hold-step / stay · Sequence: remove tile | 
 | `PLAY` | play / stop | Pattern: solo just this pattern (loops) |
 | `REC` | **stub** — `REC: COMING IN 007` | — |
 | `SAVE` | **stub** — `SAVE: NEEDS STORE (006)` | — |
 | K1–K4 | the screen's parameters | with `EDIT`: secondary job (see the screen) |
-| CURSOR knob | cursor / selection | Sequence `EDIT`+cursor = move tile |
-| PAGE knob | page of 16 steps / 8 tiles | — |
+| CURSOR knob | cursor / selection | Song builder: the section · Sequence `EDIT`+cursor = move tile |
+| PAGE knob | 16 steps · Sequence channel lane · 8 instruments · 16 wave samples | Song builder: the role lane |
 | FINE knob | fine / coarse (×5) step | — |
 | MASTER pot | output volume | — |
 | note keys | audition | Pattern: write a note and advance |
@@ -115,10 +116,10 @@ Every control has a job on every page or an explicit on-screen "unused here" mes
 | Screen | K1 · K2 · K3 · K4 | `SEL` · `EDIT` combos |
 |--------|-------------------|-----------------------|
 | SONG, classic | Tempo · Steps/bar · Channel · Instrument | make sectional (`SEL`) |
-| SONG, structured | Section · Role · Tile · Role instrument | open pattern (`SEL`) · tile = `EDIT`+K3 |
-| SEQUENCE | Tile pattern · Octave · Bind seq · Channel | add next pattern (`SEL`) · remove `EDIT`+`SEL`, move `EDIT`+cursor |
+| SONG, structured | Pattern tile · Role instrument · Tempo · Form | open pattern (`SEL`) · tile = `EDIT`+K1 · `+` tile = `SEL` adds a section (asks first) · section = SELECT knob, rename = `EDIT`+SELECT knob, role = ALGORITHM knob |
+| SEQUENCE | Tile pattern · Octave · Bind seq · — | add next pattern (`SEL`) · remove `EDIT`+`SEL`, move `EDIT`+cursor · PAGE = channel lane |
 | PATTERN | Note · Length · Pattern · Effect | clear step (`SEL`) · rename `EDIT`+K3, note's instrument `EDIT`+K4, hold `EDIT`+`SEL`, stay `EDIT`+key |
-| INSTRUMENT | Duty / Wave vol / Width · Volume · Instrument · Length | use for channel (`SEL`) |
+| INSTRUMENT | Duty / Level / Period · Sample / Wave vol / Preset · Width / Level / Period / Length · — | use for channel (`SEL`); `EDIT`+cursor = wave sample; `EDIT`+SEL = new, `EDIT`+K3 = rename, `EDIT`+K4 = delete |
 | MIX | Level · Mute · Solo · Channel | mute (`SEL`) · solo `EDIT`+`SEL` |
 
 Detail pages (`ENV`, `LFO`, `FX`, `ARP`, `GLO`) are listed further down.
@@ -140,22 +141,30 @@ notice plus the four channel lanes; a **structured** song (`section`, `form`,
 
 **Converting.** On a classic song press `SEL`: the composer builds one section with a part per
 channel role (`mel`/`harm`/`bass`/`perc`), a one-section form, and the `channel auto` binding —
-then switches the screen to the builder (`STRUCTURED: ADD SECTIONS ON K1`). Everything you
+then switches the screen to the builder (`STRUCTURED: SECTIONS = CURSOR KNOB`). Everything you
 wrote keeps playing.
 
-**The builder (structured songs).**
+**The builder (structured songs).** The two movement knobs move the grid; the four K-knobs
+edit the cell under the cursor.
 
-- **K1 Section** — walk the form's section tiles; turn past the last one to append a new
-  empty section.
-- **K2 Role** — pick `MEL`, `HARM`, `BASS` or `PERC` (the Game Boy Beginner-Mode roles).
-- **K3 Pattern** — a plain turn only *moves* the tile cursor across the lane's tiles and the
-  trailing `+` slot. `EDIT`+K3 changes the selected tile's pattern, or appends a tile when
+- **SELECT knob (CURSOR)** — walk the form's section tiles, including the trailing `+`. The `+` is
+  a real stop: turning onto it changes nothing, and `SEL` there asks `NEW SECTION?` (the same
+  confirm card as a new pattern) before a section is added.
+- **ALGORITHM knob (PAGE)** — pick `MEL`, `HARM`, `BASS` or `PERC` (the Game Boy Beginner-Mode
+  roles).
+- **K1 Pattern** — a plain turn only *moves* the tile cursor across the lane's tiles and the
+  trailing `+` slot. `EDIT`+K1 changes the selected tile's pattern, or appends a tile when
   the `+` slot is selected. Navigation never edits and editing never navigates, so every
   tile of a multi-tile role stays reachable.
-- **K4 Instrument** — the instrument the role's channel plays (the
+- **`EDIT` + the SELECT knob** renames the section under the cursor (`RENAME SECTION`, the same
+  character wheel as a pattern rename); every form that lists it follows the new name.
+- **K2 Instrument** — the instrument the role's channel plays (the
   `channel auto form … inst=…` list). Songs without `channel auto` answer
-  `K4: UNUSED HERE`.
-- **`SEL`** opens the selected pattern on the Pattern screen.
+  `K2: UNUSED HERE`.
+- **K3 Tempo** — the song's tempo, right where you need it while arranging. **K4 Form** switches
+  the form the builder shows when the song has more than one (`form f1 …`, `form f2 …`); a
+  single-form song has nothing to switch. Steps per bar lives on the `GLO` page.
+- **`SEL`** opens the selected pattern on the Pattern screen; on the `+` tile it adds a section.
 
 ![Structured song — form tiles and role lanes](ui/screenshots/song-structured.png)
 
@@ -166,14 +175,15 @@ optionally transposed (`:oct(n)`).
 
 | Control | Job |
 |---------|-----|
-| `SEL` | append the **next** pattern after the cursor |
+| `SEL` | ask which pattern to add (`ADD WHICH PATTERN?`, existing or `NEW PATTERN`) |
 | `EDIT`+`SEL` | remove the tile at the cursor |
 | `EDIT`+cursor | move the tile up/down the list |
 | K1 | change the tile's pattern |
 | K2 | transpose the tile by whole octaves (−3 … +3) |
 | K3 | bind the channel to a different sequence (advanced — normally leave it alone) |
-| K4 / cursor | channel |
-| PAGE | jump 8 tiles |
+| cursor | the tile within the lane (the row scrolls to follow) |
+| PAGE | the channel lane (moves down the four lanes) |
+| K4 | `UNUSED HERE` — the lane is moved with PAGE |
 
 On a **structured** song the Sequence screen shows the current section's role part instead:
 `K1` changes the tile's pattern, while `K2` and `K3` answer `UNUSED HERE` — section parts
@@ -251,20 +261,65 @@ whole song.
 
 ## Instrument screen
 
-K3 (or the cursor knob) picks the instrument; `SEL` assigns it to the selected channel.
-`K1` is the voice's primary parameter: **Duty** on pulse, **Wave vol** on wave, **Width**
-on noise.
+The same page for every voice: the **SELECT knob (`CURSOR`)** picks the instrument one at a
+time and the **ALGORITHM knob (`PAGE`)** jumps 8 through the list, clamped; the header shows
+the position and the page block when the song has more than eight instruments (e.g.
+`9/10 P2/2`), and the voice label is right-aligned so long names cannot overwrite it.
+`SEL` assigns the selected instrument to the channel.
 
-| Voice | K1 | K2 | K4 |
-|-------|----|----|----|
-| Pulse 1 / 2 | Duty (12.5 / 25 / 50 / 75 %) | Volume (`AUTO` = envelope) | Length |
-| Wave | Wave vol (0 / 25 / 50 / 100 %) | `UNUSED HERE` | Length |
-| Noise | Width (7 = metallic, 15 = white) | Volume | Length |
+| Voice | K1 | K2 | K3 | K4 |
+|-------|----|----|----|----|
+| Pulse 1 / 2 | Duty (12.5 / 25 / 50 / 75 %) | Level (envelope start 0–15) | Period (0–7) | `UNUSED HERE` |
+| Wave | Sample under the cursor | Wave vol (0 / 25 / 50 / 100 %) | Preset picker (11 default waves) | `UNUSED HERE` |
+| Noise | Width (7 = metallic, 15 = white) | Level (envelope start 0–15) | Period (0–7) | Length (NR41, `OFF` / 0–63) |
 
-![Instrument screen](ui/screenshots/instrument.png)
+Values appear **once**, in the K1–K4 strip; the graph above is the visual. It previews the
+**envelope** (level → direction → period) for pulse and noise, with a small rail for the four
+duty stops (pulse) or the two widths (noise). **K2** is that envelope's start level and **K3**
+its period, because on a Game Boy pulse/noise channel the volume IS the hardware envelope —
+BeatBax does not render a separate constant `vol=` on these voices (it is kept for round-trip
+only, but not re-synthesised). **LENGTH** is only shown on noise (`K4`, the NR41 counter); a
+pulse or wave `length=` is also preserved but not rendered. On a wave instrument the graph is
+the wave with a **dim sample cursor**: `K1` edits that sample and `EDIT`+`CURSOR` moves it;
+`ENV` is the full editor with a bright cursor.
 
-The envelope graph shows the hardware envelope of the selected instrument. `ENV` opens the
-detail page for the same instrument.
+![Instrument screen — pulse](ui/screenshots/instrument.png)
+![Instrument screen — wave](ui/screenshots/instrument-wave.png)
+![Instrument screen — noise](ui/screenshots/instrument-noise.png)
+
+**Sweep (Pulse 1).** Press `ENV` on a Pulse 1 instrument: the graph has two tabs,
+**ENVELOPE** and **SWEEP**, with the active one filled. `SEL` switches between them (and the title
+bar changes too, so the page never reads as an envelope while you are editing the sweep):
+`K1` time (0–7), `K2` mode (`OFF` / `UP` / `DOWN`), `K3` shift (0–7). The graph is a stepped
+sweep ladder, not an amplitude envelope. Edits are **live** and the note keys audition the
+change; `SEL` switches back to `ENVELOPE`, `HOME` returns to the Instrument screen. Pulse 2 has
+no hardware sweep.
+
+**Wave presets.** `K3` on the wave Instrument page (or `K3`/`SEL = WAVE LIST` on `ENV`) opens
+**PICK WAVE**: the 11 default waves of hUGETracker (public domain), each with a shape preview —
+`PULSE 12`, `PULSE 25`, `SQUARE`, `PULSE 75`, `SAW`, `TRIANGLE`, `SINE`, `BUZZ`, `ORGAN`,
+`HARMONIC`, `METAL`. Choosing a different shape asks `REPLACE WAVE?` because hand edits will be
+lost (`SEL` = replace, `HOME` = keep). A wave that does not match a preset shows `CUSTOM`.
+
+![PICK WAVE](ui/screenshots/dialog-pick-wave.png)
+![REPLACE WAVE?](ui/screenshots/dialog-confirm-wave.png)
+
+**New / rename / delete.** Turn `CURSOR` past the last instrument (or hold `EDIT` and press
+`SEL`) and the card asks for a **type**: `PULSE1`, `PULSE2`, `WAVE` or `NOISE`. `CURSOR`/`K1`/
+`K2`/`PAGE` pick the type, `SEL` creates, `HOME` cancels. It adds `INST1`, `INST2`, … (pulse
+duty 50 ; wave default triangle ; noise width 15) and selects it. `PAGE` only clamps. On the
+Instrument page `EDIT`+`K3` renames the instrument (every reference follows the new name) and
+`EDIT`+`K4` asks before deleting — an instrument still referenced by a channel, a pattern or a
+seq override is refused with `INSTRUMENT IS IN USE`.
+
+The envelope graph (`ENV`) shows the hardware envelope of a pulse/noise instrument; on a wave
+instrument `ENV` is the wave editor (`K1` sample, `K2` wave vol, `K3` preset picker, `CURSOR`/`PAGE`
+move the samples). A long instrument name is truncated with `..` and never reaches the voice
+label:
+
+![Long instrument name](ui/screenshots/instrument-long-name.png)
+![SWEEP view](ui/screenshots/sweep-view.png)
+![Instrument type picker](ui/screenshots/dialog-new-instrument.png)
 
 ## Mix screen
 
@@ -273,7 +328,7 @@ to the song (`MUTE/SOLO: NOT SAVED` on the screen), so the file always keeps eve
 
 | Control | Job |
 |---------|-----|
-| K1 | instrument volume of the channel (the instrument's `vol`) |
+| K1 | channel level: a **wave** channel's level is its wave volume; pulse/noise use the hardware envelope's start level (`env.level`), since a plain `vol=` is not rendered on those voices |
 | K2 | mute / unmute |
 | K3 | solo / unsolo (exclusive — one channel at a time, overrides mute) |
 | K4 / cursor | channel |
@@ -288,8 +343,9 @@ Jump buttons open these from any screen; `HOME` returns to the screen you came f
 
 | Button | Page | K1 / K2 / K3 / K4 | `SEL` |
 |--------|------|-------------------|-------|
-| `ENV` | Envelope | Level / Direction / Period / `UNUSED HERE` | — |
-| `ENV` (wave) | Wave draw | Sample / Wave vol / Preset / `UNUSED HERE` | next preset |
+| `ENV` | Envelope | Level / Direction / Period / `UNUSED HERE` | `SWEEP` (Pulse 1) / `DONE` |
+| `ENV` (sweep) | Sweep | Time / Mode / Shift / `UNUSED HERE` | `ENVELOPE` |
+| `ENV` (wave) | Wave draw | Sample / Wave vol / Preset picker / `UNUSED HERE` | `WAVE LIST` |
 | `LFO` | Vibrato | Depth / Rate / Waveform / Effect | new vibrato |
 | `FX` | Effects | Effect / Step / Pattern / Note | apply the effect to the note |
 | `ARP` | Arpeggio | Semi 1 / Semi 2 / Semi 3 / Effect | new arpeggio |
@@ -299,11 +355,15 @@ Jump buttons open these from any screen; `HOME` returns to the screen you came f
 hardware envelope. The graph on the instrument page redraws as you turn.
 
 ![Envelope page](ui/screenshots/envelope.png)
+![Wave draw page — PAGE walks 16 samples](ui/screenshots/envelope-wave.png)
 
-**Wave draw** (the `ENV` page of a wave instrument). The wave channel plays 32 4-bit
-samples. K1 sets the sample under the cursor, the **cursor knob** moves the sample and the
-window auto-scrolls, K3 picks a preset (triangle / saw / square / sine), `SEL` steps to the
-next preset. Selecting the page jumps the cursor back to sample 0.
+**Wave draw** (the `ENV` page of a wave instrument). The wave channel plays 16 or 32 4-bit
+samples and the page draws them **all**, with the selected one outlined. K1 sets that sample,
+the **cursor knob** walks them one at a time and the **PAGE knob jumps 16**, K2 the wave
+volume. K3 opens **PICK WAVE** (the 11 hUGETracker defaults), and `SEL` = `WAVE LIST`; choosing
+a different shape asks `REPLACE WAVE?` so hand edits are not lost. Selecting the page jumps the
+cursor back to sample 0. A pulse or noise instrument has no wave list there, so `CURSOR`/`PAGE`
+answer `UNUSED HERE` (the envelope/sweep page uses `SEL` instead).
 
 **Vibrato / Arpeggio.** `LFO` shapes the selected vibrato (`Depth`, `Rate`,
 `Waveform`), `ARP` the selected arpeggio (three semitone offsets, `OFF` = unused);
@@ -376,9 +436,10 @@ Reference for the whole language surface: [`docs/song-model.md`](song-model.md).
 | Sequence (classic / structured) | `sequence.png`, `sequence-structured.png` |
 | Pattern | `pattern.png` (all three badge chips on step 4) |
 | Pattern dialogs | `dialog-new-pattern.png`, `dialog-rename.png` |
-| Instrument | `instrument.png`, `instrument-structured.png` |
+| Instrument | `instrument.png`, `instrument-wave.png`, `instrument-noise.png`, `instrument-long-name.png`, `instrument-structured.png` |
+| Wave picker / SWEEP / new & delete | `dialog-pick-wave.png`, `dialog-confirm-wave.png`, `sweep-view.png`, `dialog-new-instrument.png`, `dialog-delete-instrument.png` |
 | Mix | `mix.png`, `mix-structured.png` |
-| Envelope / wave draw | `envelope.png` |
+| Envelope / wave draw | `envelope.png`, `envelope-wave.png` |
 | Vibrato / Arpeggio | `vibrato.png`, `arpeggio.png` |
 | Effects | `effects.png` |
 | Song settings | `settings.png` |

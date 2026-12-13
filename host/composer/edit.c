@@ -50,6 +50,8 @@ static const char *const k_status_text[EDIT_STATUS_COUNT] = {
     "NAME: A-Z 0-9 _ ONLY",          /* EDIT_NAME_SHAPE */
     "NAME ALREADY IN USE",           /* EDIT_NAME_TAKEN */
     "SECTION STILL IN A FORM",       /* EDIT_SECTION_USED */
+    "INSTRUMENT IS IN USE",          /* EDIT_INST_IN_USE */
+    "NAME TOO LONG FOR inst( )",     /* EDIT_NAME_LONG */
 };
 
 const char *edit_status_text(edit_status_t status) {
@@ -87,6 +89,11 @@ static void copy_str(char *dst, size_t cap, const char *src) {
     }
     dst[i] = '\0';
 }
+
+/* Defined with the pattern editor below; an instrument rename uses the same
+ * language rules and needs to drop a pattern's captured raw RHS. */
+static bool pattern_name_ok(const char *name);
+static void pat_touch(bax_pattern_t *pat);
 
 /* ------------------------------------------------------------------------ */
 /* Song                                                                      */
@@ -180,27 +187,45 @@ edit_status_t edit_scale_adjust_mode(bax_song_t *song, int delta) {
 /* Instruments                                                               */
 /* ------------------------------------------------------------------------ */
 
-static const int32_t k_duty_list[4] = { 12500, 25000, 50000, 75000 };
+const int32_t edit_duty_values[EDIT_DUTY_COUNT] = { 12500, 25000, 50000, 75000 };
 static const int k_wave_vol_list[4] = { 0, 25, 50, 100 };
 
 const char *const edit_wave_preset_names[EDIT_WAVE_PRESETS] = {
-    "TRIANGLE", "SAW", "SQUARE", "SINE"
+    "PULSE 12", "PULSE 25", "SQUARE", "PULSE 75", "SAW", "TRIANGLE",
+    "SINE", "BUZZ", "ORGAN", "HARMONIC", "METAL"
 };
 
-static const uint8_t k_sine16[16] = { 8, 10, 13, 14, 15, 14, 13, 10, 8, 5, 2, 1, 0, 1, 2, 5 };
+/* The 11 default waves of hUGETracker (public domain), in its bank order.
+ * Applying one writes the full 32-sample wave RAM. */
+static const uint8_t k_huge_waves[EDIT_WAVE_PRESETS][32] = {
+    { 0x0,0x0,0x0,0x0,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,
+      0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf },
+    { 0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,
+      0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf },
+    { 0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,
+      0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf },
+    { 0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,
+      0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf },
+    { 0x0,0x0,0x0,0x1,0x1,0x2,0x2,0x3,0x3,0x4,0x4,0x5,0x5,0x6,0x6,0x7,
+      0x7,0x8,0x8,0x9,0x9,0xa,0xa,0xb,0xb,0xc,0xc,0xd,0xd,0xe,0xe,0xf },
+    { 0xf,0xe,0xd,0xc,0xb,0xa,0x9,0x8,0x7,0x6,0x5,0x4,0x3,0x2,0x1,0x0,
+      0x1,0x2,0x3,0x4,0x5,0x6,0x7,0x8,0x9,0xa,0xb,0xc,0xd,0xe,0xf,0xf },
+    { 0x7,0xa,0xc,0xd,0xd,0xb,0x7,0x5,0x2,0x1,0x1,0x3,0x6,0x8,0xb,0xd,
+      0xd,0xc,0x9,0x7,0x4,0x1,0x0,0x1,0x4,0x7,0x9,0xc,0xd,0xd,0xb,0x8 },
+    { 0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf,
+      0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf,0x0,0xf },
+    { 0xf,0xe,0xf,0xc,0xf,0xa,0xf,0x8,0xf,0x6,0xf,0x4,0xf,0x2,0xf,0x0,
+      0xf,0x2,0xf,0x4,0xf,0x6,0xf,0x8,0xf,0xa,0xf,0xc,0xf,0xe,0xf,0xf },
+    { 0xf,0xe,0xd,0xd,0xc,0xc,0xb,0xb,0xa,0xa,0x9,0x9,0x8,0x8,0x7,0x7,
+      0x8,0xa,0xb,0xd,0xf,0x1,0x2,0x4,0x5,0x7,0x8,0xa,0xb,0xd,0xe,0xe },
+    { 0x8,0x4,0x1,0x1,0x6,0x1,0xe,0xd,0x5,0x7,0x4,0x7,0x5,0xa,0xa,0xd,
+      0xc,0xe,0xa,0x3,0x1,0x7,0x7,0x9,0xd,0xd,0x2,0x0,0x0,0x3,0x4,0x7 }
+};
 
 static void wave_fill_preset(bax_gb_wave_t *w, int preset) {
     w->count = 32;
-    for (int i = 0; i < 32; i++) {
-        int v;
-        switch (preset) {
-            case 1: v = i / 2; break;                 /* saw */
-            case 2: v = i < 16 ? 15 : 0; break;       /* square */
-            case 3: v = k_sine16[i / 2]; break;       /* sine (16-sample table held 2x) */
-            default: v = i < 16 ? i : 31 - i; break;  /* triangle */
-        }
-        w->samples[i] = (uint8_t)v;
-    }
+    if (preset < 0 || preset >= EDIT_WAVE_PRESETS) preset = 0;
+    memcpy(w->samples, k_huge_waves[preset], 32);
 }
 
 static int list_index_i32(const int32_t *list, int n, int32_t v, int dflt) {
@@ -246,6 +271,14 @@ int edit_inst_get(const bax_song_t *song, size_t idx, edit_inst_param_t param, i
             if (in->type != BAX_VOICE_WAVE) return EDIT_NA;
             if (arg < 0 || arg >= 32) return EDIT_NA;
             return (size_t)arg < in->wave.count ? in->wave.samples[arg] : 0;
+        case IP_SWEEP_PRESENT:
+            return in->type == BAX_VOICE_PULSE1 ? (in->sweep.present ? 1 : 0) : EDIT_NA;
+        case IP_SWEEP_TIME:
+            return in->type == BAX_VOICE_PULSE1 ? (int)in->sweep.time : EDIT_NA;
+        case IP_SWEEP_DIR:
+            return in->type == BAX_VOICE_PULSE1 ? (int)in->sweep.direction : EDIT_NA;
+        case IP_SWEEP_SHIFT:
+            return in->type == BAX_VOICE_PULSE1 ? (int)in->sweep.shift : EDIT_NA;
         default: return EDIT_NA;
     }
 }
@@ -257,8 +290,8 @@ edit_status_t edit_inst_adjust(bax_song_t *song, size_t idx, edit_inst_param_t p
     switch (param) {
         case IP_DUTY: {
             if (!pulse) return EDIT_WRONG_VOICE;
-            int i = in->duty_x1000 > 0 ? list_index_i32(k_duty_list, 4, in->duty_x1000, 2) : 2;
-            in->duty_x1000 = k_duty_list[clampi(i + delta, 0, 3)];
+            int i = in->duty_x1000 > 0 ? list_index_i32(edit_duty_values, EDIT_DUTY_COUNT, in->duty_x1000, 2) : 2;
+            in->duty_x1000 = edit_duty_values[clampi(i + delta, 0, EDIT_DUTY_COUNT - 1)];
             return EDIT_OK;
         }
         case IP_VOL: {
@@ -305,7 +338,7 @@ edit_status_t edit_inst_adjust(bax_song_t *song, size_t idx, edit_inst_param_t p
         case IP_WAVE_SAMPLE:
             if (in->type != BAX_VOICE_WAVE) return EDIT_WRONG_VOICE;
             if (arg < 0 || arg >= 32) return EDIT_RANGE;
-            if (in->wave.count == 0) wave_fill_preset(&in->wave, 0);
+            if (in->wave.count == 0) wave_fill_preset(&in->wave, EDIT_WAVE_DEFAULT);
             if ((size_t)arg >= in->wave.count) {
                 /* Extend a 16-sample wave to the full 32. The renderer wraps
                  * `samples[i % count]`, so duplicate to keep the same sound. */
@@ -315,9 +348,243 @@ edit_status_t edit_inst_adjust(bax_song_t *song, size_t idx, edit_inst_param_t p
             }
             in->wave.samples[arg] = (uint8_t)clampi((int)in->wave.samples[arg] + delta, 0, 15);
             return EDIT_OK;
+        case IP_SWEEP_PRESENT:
+            if (in->type != BAX_VOICE_PULSE1) return EDIT_WRONG_VOICE;
+            if (delta > 0) in->sweep.present = true;
+            else if (delta < 0) in->sweep.present = false;
+            return EDIT_OK;
+        case IP_SWEEP_TIME:
+            if (in->type != BAX_VOICE_PULSE1) return EDIT_WRONG_VOICE;
+            in->sweep.time = (uint8_t)clampi((int)in->sweep.time + delta, 0, 7);
+            return EDIT_OK;
+        case IP_SWEEP_DIR:
+            if (in->type != BAX_VOICE_PULSE1) return EDIT_WRONG_VOICE;
+            in->sweep.direction = (bax_sweep_direction_t)clampi((int)in->sweep.direction + delta, 0, 1);
+            return EDIT_OK;
+        case IP_SWEEP_SHIFT:
+            if (in->type != BAX_VOICE_PULSE1) return EDIT_WRONG_VOICE;
+            in->sweep.shift = (uint8_t)clampi((int)in->sweep.shift + delta, 0, 7);
+            return EDIT_OK;
         default:
             return EDIT_RANGE;
     }
+}
+
+edit_status_t edit_inst_set_sweep(bax_song_t *song, size_t idx, int present,
+                                  int time, int direction, int shift) {
+    if (idx >= song->instrument_count) return EDIT_NOT_FOUND;
+    bax_instrument_t *in = &song->instruments[idx];
+    if (in->type != BAX_VOICE_PULSE1) return EDIT_WRONG_VOICE;
+    in->sweep.present = present != 0;
+    in->sweep.time = (uint8_t)clampi(time, 0, 7);
+    in->sweep.direction = direction == BAX_SWEEP_DIR_DOWN ? BAX_SWEEP_DIR_DOWN : BAX_SWEEP_DIR_UP;
+    in->sweep.shift = (uint8_t)clampi(shift, 0, 7);
+    return EDIT_OK;
+}
+
+edit_status_t edit_inst_new_type(bax_song_t *song, bax_voice_type_t type, size_t *idx_out) {
+    char name[BAX_MAX_NAME_LEN];
+    bax_instrument_t *in;
+    if (!song || song->instrument_count >= 255) return EDIT_NOMEM;
+    if (type < BAX_VOICE_PULSE1 || type > BAX_VOICE_NOISE) return EDIT_RANGE;
+    for (int n = 1; n < 10000; n++) {
+        bax_snprintf(name, sizeof(name), "INST%d", n);
+        if (!bax_song_find_instrument(song, name)) break;
+    }
+    in = bax_song_add_instrument(song, name, type);
+    if (!in) return EDIT_NOMEM;
+    if (type == BAX_VOICE_PULSE1 || type == BAX_VOICE_PULSE2) {
+        in->duty_x1000 = 50000;
+        /* A hardware envelope with a flat 15 level is a real constant volume:
+         * BeatBax does not render the generic vol= field on pulse/noise. */
+        in->env.present = true;
+        in->env.level = 15;
+        in->env.direction = BAX_ENV_DIR_FLAT;
+        in->env.period = 0;
+    } else if (type == BAX_VOICE_NOISE) {
+        in->noise_width = 15;
+        in->env.present = true;
+        in->env.level = 15;
+        in->env.direction = BAX_ENV_DIR_FLAT;
+        in->env.period = 0;
+    } else {
+        wave_fill_preset(&in->wave, EDIT_WAVE_DEFAULT);
+    }
+    in->vol = -1;
+    in->length = -1;
+    if (idx_out) *idx_out = song->instrument_count - 1;
+    return EDIT_OK;
+}
+
+edit_status_t edit_inst_new(bax_song_t *song, size_t *idx_out) {
+    return edit_inst_new_type(song, BAX_VOICE_PULSE1, idx_out);
+}
+
+/* Does an `inst <name>` / bare hit token name this instrument? */
+static bool inst_token_ref(const bax_pat_token_t *t, const char *name) {
+    const char *p;
+    size_t n;
+    if (t->kind != BAX_TOKEN_INLINE_INST) return false;
+    p = t->text;
+    if (strncmp(p, "inst ", 5) == 0) return strcmp(p + 5, name) == 0;
+    if (strncmp(p, "inst(", 5) == 0) {
+        p += 5;
+        n = strlen(name);
+        return strncmp(p, name, n) == 0 && p[n] == ')';
+    }
+    return strcmp(p, name) == 0;
+}
+
+/* Does an auto-form `inst=a|b|c|d` list reference `name` exactly? */
+static bool auto_form_ref(const char *list, const char *name) {
+    const char *p = list;
+    while (p && *p) {
+        const char *end = p;
+        size_t n;
+        while (*end && *end != '|') end++;
+        n = strlen(name);
+        if ((size_t)(end - p) == n && strncmp(p, name, n) == 0) return true;
+        p = *end == '|' ? end + 1 : end;
+    }
+    return false;
+}
+
+int edit_inst_in_use(const bax_song_t *song, size_t inst) {
+    char name[BAX_MAX_NAME_LEN];
+    int refs = 0;
+    if (!song || inst >= song->instrument_count) return 0;
+    copy_str(name, sizeof(name), song->instruments[inst].name);
+    for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        if (strcmp(song->channels[ch].default_inst, name) == 0) refs++;
+    }
+    for (size_t i = 0; i < song->sequence_count; i++) {
+        const bax_sequence_t *sq = &song->sequences[i];
+        for (size_t j = 0; j < sq->item_count; j++) {
+            if (strcmp(sq->items[j].inst_override, name) == 0) refs++;
+        }
+    }
+    if (auto_form_ref(song->auto_form_inst, name)) refs++;
+    for (size_t i = 0; i < song->pattern_count; i++) {
+        const bax_pattern_t *pat = &song->patterns[i];
+        for (size_t j = 0; j < pat->token_count; j++) {
+            if (inst_token_ref(&pat->tokens[j], name)) refs++;
+        }
+    }
+    return refs;
+}
+
+edit_status_t edit_inst_rename(bax_song_t *song, size_t inst, const char *name) {
+    char old_name[BAX_MAX_NAME_LEN];
+    if (!song || inst >= song->instrument_count) return EDIT_NOT_FOUND;
+    if (!pattern_name_ok(name)) return EDIT_NAME_SHAPE;
+    if (strcmp(song->instruments[inst].name, name) == 0) return EDIT_OK;
+    if (bax_song_find_instrument(song, name)) return EDIT_NAME_TAKEN;
+    copy_str(old_name, sizeof(old_name), song->instruments[inst].name);
+
+    /* Every pattern that mentions the instrument must be rebuildable from its
+     * tokens; otherwise clearing its raw RHS would drop repeats/groups. */
+    for (size_t i = 0; i < song->pattern_count; i++) {
+        bax_pattern_t *pat = &song->patterns[i];
+        bool mentions = false;
+        for (size_t j = 0; j < pat->token_count; j++) {
+            if (inst_token_ref(&pat->tokens[j], old_name)) { mentions = true; break; }
+        }
+        if (!mentions) continue;
+        {
+            edit_status_t st = edit_pattern_editable(song, i);
+            if (st != EDIT_OK) return st;
+        }
+    }
+    /* `inst(<name>)` is the longest form a token can hold. Refuse a name that
+     * cannot fit one before any reference is rewritten, so a rename never
+     * leaves a truncated token behind. */
+    if (strlen(name) + 6 > BAX_MAX_NAME_LEN - 1) {
+        for (size_t i = 0; i < song->pattern_count; i++) {
+            const bax_pattern_t *pat = &song->patterns[i];
+            for (size_t j = 0; j < pat->token_count; j++) {
+                const bax_pat_token_t *t = &pat->tokens[j];
+                if (strncmp(t->text, "inst(", 5) == 0 && inst_token_ref(t, old_name))
+                    return EDIT_NAME_LONG;
+            }
+        }
+    }
+    /* A sequence item's raw text is authoritative. Do not clear a repeat (`*N`)
+     * that has no field to regenerate it from. */
+    for (size_t i = 0; i < song->sequence_count; i++) {
+        const bax_sequence_t *sq = &song->sequences[i];
+        for (size_t j = 0; j < sq->item_count; j++) {
+            if (strcmp(sq->items[j].inst_override, old_name) == 0 &&
+                strchr(sq->items[j].raw, '*') != NULL)
+                return EDIT_SEQ_REPEAT;
+        }
+    }
+
+    copy_str(song->instruments[inst].name, sizeof(song->instruments[inst].name), name);
+    for (int ch = 0; ch < BAX_MAX_CHANNELS; ch++) {
+        if (strcmp(song->channels[ch].default_inst, old_name) == 0)
+            copy_str(song->channels[ch].default_inst,
+                     sizeof(song->channels[ch].default_inst), name);
+    }
+    for (size_t i = 0; i < song->sequence_count; i++) {
+        bax_sequence_t *sq = &song->sequences[i];
+        for (size_t j = 0; j < sq->item_count; j++) {
+            bax_seq_item_t *it = &sq->items[j];
+            if (strcmp(it->inst_override, old_name) != 0) continue;
+            copy_str(it->inst_override, sizeof(it->inst_override), name);
+            it->raw[0] = '\0'; /* regenerate with :inst(<new>) */
+        }
+    }
+    if (song->auto_form_inst[0] != '\0') {
+        char out[BAX_MAX_STR_LEN];
+        size_t o = 0;
+        const char *p = song->auto_form_inst;
+        while (*p && o + 1 < sizeof(out)) {
+            const char *end = p;
+            bool match;
+            while (*end && *end != '|') end++;
+            match = (strlen(old_name) == (size_t)(end - p) &&
+                     strncmp(p, old_name, (size_t)(end - p)) == 0);
+            if (match) {
+                for (size_t k = 0; name[k] && o + 1 < sizeof(out); k++) out[o++] = name[k];
+            } else {
+                for (const char *q = p; q < end && o + 1 < sizeof(out); q++) out[o++] = *q;
+            }
+            if (*end == '|' && o + 1 < sizeof(out)) out[o++] = '|';
+            p = *end == '|' ? end + 1 : end;
+        }
+        out[o] = '\0';
+        copy_str(song->auto_form_inst, sizeof(song->auto_form_inst), out);
+    }
+    for (size_t i = 0; i < song->pattern_count; i++) {
+        bax_pattern_t *pat = &song->patterns[i];
+        bool touched = false;
+        for (size_t j = 0; j < pat->token_count; j++) {
+            bax_pat_token_t *t = &pat->tokens[j];
+            if (!inst_token_ref(t, old_name)) continue;
+            if (strncmp(t->text, "inst ", 5) == 0) {
+                copy_str(t->text + 5, sizeof(t->text) - 5, name);
+            } else if (strncmp(t->text, "inst(", 5) == 0) {
+                char buf[BAX_MAX_NAME_LEN];
+                bax_snprintf(buf, sizeof(buf), "inst(%s)", name);
+                copy_str(t->text, sizeof(t->text), buf);
+            } else {
+                copy_str(t->text, sizeof(t->text), name);
+            }
+            touched = true;
+        }
+        if (touched) pat_touch(pat);
+    }
+    return EDIT_OK;
+}
+
+edit_status_t edit_inst_delete(bax_song_t *song, size_t inst) {
+    if (!song || inst >= song->instrument_count) return EDIT_NOT_FOUND;
+    if (edit_inst_in_use(song, inst) > 0) return EDIT_INST_IN_USE;
+    for (size_t i = inst; i + 1 < song->instrument_count; i++)
+        song->instruments[i] = song->instruments[i + 1];
+    song->instrument_count--;
+    memset(&song->instruments[song->instrument_count], 0, sizeof(bax_instrument_t));
+    return EDIT_OK;
 }
 
 edit_status_t edit_inst_wave_preset(bax_song_t *song, size_t idx, int preset) {
@@ -327,6 +594,25 @@ edit_status_t edit_inst_wave_preset(bax_song_t *song, size_t idx, int preset) {
     if (preset < 0 || preset >= EDIT_WAVE_PRESETS) return EDIT_RANGE;
     wave_fill_preset(&in->wave, preset);
     return EDIT_OK;
+}
+
+int edit_wave_preset_match(const bax_song_t *song, size_t idx) {
+    if (idx >= song->instrument_count) return -1;
+    const bax_instrument_t *in = &song->instruments[idx];
+    if (in->type != BAX_VOICE_WAVE) return -1;
+    for (int p = 0; p < EDIT_WAVE_PRESETS; p++) {
+        bax_gb_wave_t w;
+        wave_fill_preset(&w, p);
+        if (w.count == in->wave.count &&
+            memcmp(w.samples, in->wave.samples, in->wave.count) == 0)
+            return p;
+    }
+    return -1;
+}
+
+uint8_t edit_wave_preset_sample(int preset, int i) {
+    if (preset < 0 || preset >= EDIT_WAVE_PRESETS || i < 0 || i >= 32) return 0;
+    return k_huge_waves[preset][i];
 }
 
 /* ------------------------------------------------------------------------ */
@@ -803,6 +1089,18 @@ edit_status_t edit_pattern_new(bax_song_t *song, size_t *idx_out) {
     for (size_t i = 0; i < EDIT_PAT_DEFAULT_STEPS; i++) make_rest(&pat->tokens[i]);
     pat->token_count = EDIT_PAT_DEFAULT_STEPS;
     if (idx_out) *idx_out = idx;
+    return EDIT_OK;
+}
+
+edit_status_t edit_pattern_discard(bax_song_t *song, size_t pat) {
+    bax_pattern_t *p;
+    if (!song || pat >= song->pattern_count) return EDIT_NOT_FOUND;
+    if (pat != song->pattern_count - 1) return EDIT_RANGE;
+    p = &song->patterns[pat];
+    if (p->tokens) bax_free(p->tokens);
+    if (p->rhs) bax_free(p->rhs);
+    memset(p, 0, sizeof(*p));
+    song->pattern_count--;
     return EDIT_OK;
 }
 
@@ -1432,6 +1730,56 @@ edit_status_t edit_section_new(bax_song_t *song, size_t *idx_out) {
     return EDIT_OK;
 }
 
+edit_status_t edit_section_rename(bax_song_t *song, size_t sec, const char *name) {
+    bax_section_t *s;
+    size_t need = 0, made = 0;
+    char **fresh = NULL;
+    if (!song || sec >= song->section_count) return EDIT_RANGE;
+    if (!pattern_name_ok(name)) return EDIT_NAME_SHAPE;
+    s = &song->sections[sec];
+    if (strcmp(s->name, name) == 0) return EDIT_OK;
+    for (size_t i = 0; i < song->section_count; i++) {
+        if (i != sec && strcmp(song->sections[i].name, name) == 0) return EDIT_NAME_TAKEN;
+    }
+
+    /* Forms reference sections by name, so every reference is replaced with a
+     * fresh copy: build them all first, then swap, so a failed allocation leaves
+     * the section and every form untouched. */
+    for (size_t f = 0; f < song->form_count; f++) {
+        for (size_t i = 0; i < song->forms[f].section_count; i++) {
+            if (strcmp(song->forms[f].section_names[i], s->name) == 0) need++;
+        }
+    }
+    if (need) {
+        fresh = (char **)bax_malloc(need * sizeof(char *));
+        if (!fresh) return EDIT_NOMEM;
+        for (size_t f = 0; f < song->form_count; f++) {
+            for (size_t i = 0; i < song->forms[f].section_count; i++) {
+                char *dup;
+                if (strcmp(song->forms[f].section_names[i], s->name) != 0) continue;
+                dup = bax_strdup(name);
+                if (!dup) {
+                    while (made) bax_free(fresh[--made]);
+                    bax_free(fresh);
+                    return EDIT_NOMEM;
+                }
+                fresh[made++] = dup;
+            }
+        }
+    }
+    made = 0;
+    for (size_t f = 0; f < song->form_count; f++) {
+        for (size_t i = 0; i < song->forms[f].section_count; i++) {
+            if (strcmp(song->forms[f].section_names[i], s->name) != 0) continue;
+            bax_free(song->forms[f].section_names[i]);
+            song->forms[f].section_names[i] = fresh[made++];
+        }
+    }
+    if (fresh) bax_free(fresh);
+    copy_str(s->name, sizeof(s->name), name);
+    return EDIT_OK;
+}
+
 edit_status_t edit_section_remove(bax_song_t *song, size_t sec) {
     if (sec >= song->section_count) return EDIT_NOT_FOUND;
     /* Forms list sections by name, so removing a section a form still plays
@@ -1732,7 +2080,7 @@ static edit_status_t add_inst(bax_song_t *song, const char *name, bax_voice_type
     bax_instrument_t *in = bax_song_add_instrument(song, name, type);
     if (!in) return EDIT_NOMEM;
     if (type == BAX_VOICE_WAVE) {
-        wave_fill_preset(&in->wave, 0);
+        wave_fill_preset(&in->wave, EDIT_WAVE_DEFAULT);
         return EDIT_OK;
     }
     if (duty > 0) in->duty_x1000 = duty;

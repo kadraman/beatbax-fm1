@@ -61,6 +61,19 @@ static int has_colour(int x0, int y0, int w, int h, int col) {
     return 0;
 }
 
+/* FNV-1a over a pixel region, for "the graph changed" assertions. */
+static uint32_t region_hash(int x0, int y0, int w, int h) {
+    uint32_t hsh = 2166136261u;
+    int x, y;
+    for (y = y0; y < y0 + h; y++) {
+        for (x = x0; x < x0 + w; x++) {
+            hsh ^= g_pixels[y * CANVAS_W + x];
+            hsh *= 16777619u;
+        }
+    }
+    return hsh;
+}
+
 static void check(int ok, const char *what) {
     if (!ok) {
         printf("FAIL: %s\n", what);
@@ -130,7 +143,7 @@ int main(int argc, char **argv) {
         "bpm 120\n"
         "inst lead type=pulse1 duty=50 env=gb:13,down,1\n"
         "inst harm type=pulse2 duty=25 env=gb:10,down,2\n"
-        "inst bass type=wave volume=100 wave=[0,2,4,6,8,10,12,14,15,14,12,10,8,6,4,2]\n"
+        "inst bass type=wave volume=100 wave=[0,2,4,6,8,10,12,14,15,14,12,10,8,6,4,2,4,6,8,10,12,14,15,15,14,12,10,8,6,4,2,0]\n"
         "inst hat type=noise gb:width=15 env=gb:5,down,1\n"
         "effect wob = vib:6,4\n"
         "pat p1 = C4:2 . vol:9 inst lead E4<wob>:3 G4 . . . hat . . . .\n"
@@ -210,6 +223,9 @@ int main(int argc, char **argv) {
     dump(&c, "dialog-rename", dir);
     composer_button(&c, BTN_HOME, 1, 0);
     composer_button(&c, BTN_HOME, 0, 0);
+    /* The dialog's CANCELLED toast is a test artifact: drop it so the page
+       frames show the page's own message line, not a dialog result. */
+    c.toast_on = 0;
 
     goto_page(&c, PG_INSTRUMENT);
     dump(&c, "instrument", dir);
@@ -217,6 +233,22 @@ int main(int argc, char **argv) {
     dump(&c, "mix", dir);
     goto_page(&c, PG_ENV);
     dump(&c, "envelope", dir);
+
+    /* Wave instrument: the real wave drawing and its current 16-sample block
+       (feature 015). PAGE walks the cursor by 16; the whole wave stays drawn. */
+    c.inst = 2; /* bass: a 32-sample wave in the demo song */
+    goto_page(&c, PG_INSTRUMENT);
+    c.wave_cursor = 16;
+    dump(&c, "instrument-wave", dir);
+    goto_page(&c, PG_ENV);
+    c.wave_cursor = 16;
+    dump(&c, "envelope-wave", dir);
+    c.inst = 3; /* hat: a noise instrument */
+    goto_page(&c, PG_INSTRUMENT);
+    dump(&c, "instrument-noise", dir);
+    c.inst = 0;
+    c.wave_cursor = 0;
+
     goto_page(&c, PG_LFO);
     dump(&c, "vibrato", dir);
     goto_page(&c, PG_FX);
@@ -225,6 +257,137 @@ int main(int argc, char **argv) {
     dump(&c, "arpeggio", dir);
     goto_page(&c, PG_GLOBAL);
     dump(&c, "settings", dir);
+
+    /* Feature 016: the Instrument page draws each voice's signature, and the
+       ENV page owns the wave cursor. */
+    {
+        const int gy = 42, gw = CANVAS_W - 8, gh = 96; /* the graph box */
+        int keep = c.inst;
+        uint32_t a, b;
+        goto_page(&c, PG_INSTRUMENT);
+
+        /* Envelope: a level change must change the preview. */
+        c.inst = 0;
+        render_only(&c);
+        a = region_hash(4, gy, gw, gh);
+        edit_inst_adjust(&song, 0, IP_ENV_LEVEL, 0, -3);
+        render_only(&c);
+        b = region_hash(4, gy, gw, gh);
+        check(a != b, "envelope preview changes with the level");
+        edit_inst_adjust(&song, 0, IP_ENV_LEVEL, 0, 3);
+        render_only(&c);
+
+        /* Duty: unset draws as 50%, and the four hardware stops differ. */
+        song.instruments[0].duty_x1000 = 0;
+        render_only(&c);
+        a = region_hash(4, gy, gw, gh);
+        song.instruments[0].duty_x1000 = 50000;
+        render_only(&c);
+        check(a == region_hash(4, gy, gw, gh), "unset duty draws as 50%");
+        song.instruments[0].duty_x1000 = 12500;
+        render_only(&c);
+        a = region_hash(4, gy, gw, gh);
+        song.instruments[0].duty_x1000 = 75000;
+        render_only(&c);
+        b = region_hash(4, gy, gw, gh);
+        check(a != b, "duty graph changes with the duty value");
+
+        /* Noise: width 7 and 15 must draw different patterns. */
+        c.inst = 3; /* hat */
+        song.instruments[3].noise_width = 7;
+        render_only(&c);
+        a = region_hash(4, gy, gw, gh);
+        song.instruments[3].noise_width = 15;
+        render_only(&c);
+        b = region_hash(4, gy, gw, gh);
+        check(a != b, "noise graph changes with the width");
+
+        /* Wave: the Instrument page is a preview (no cursor); ENV is the editor. */
+        c.inst = 2; /* bass */
+        song.instruments[0].duty_x1000 = 50000;
+        c.wave_cursor = 16;
+        nav_goto(&c.nav, SCREEN_INSTRUMENT);
+        render_only(&c);
+        check(!has_colour(4, gy, gw, gh, C_WHITE), "instrument preview has no wave cursor");
+        nav_open(&c.nav, PG_ENV);
+        render_only(&c);
+        check(has_colour(4, gy, gw, gh, C_WHITE), "ENV wave editor shows the cursor");
+        c.inst = keep;
+    }
+
+    /* Feature 016 dialogs + long-name header. */
+    {
+        char saved[BAX_MAX_NAME_LEN];
+        strcpy(saved, song.instruments[0].name);
+        c.inst = 2; /* bass wave */
+        goto_page(&c, PG_ENV);
+        turn(&c, ENC_K3, 1);
+        check(composer_modal(&c) == COMPOSER_MODAL_PICK_WAVE, "K3 opens PICK WAVE");
+        dump(&c, "dialog-pick-wave", dir);
+        turn(&c, ENC_CURSOR, 2);
+        composer_button(&c, BTN_SELECT, 1, 0);
+        composer_button(&c, BTN_SELECT, 0, 0);
+        check(composer_modal(&c) == COMPOSER_MODAL_CONFIRM_WAVE, "picker asks before replacing");
+        dump(&c, "dialog-confirm-wave", dir);
+        composer_button(&c, BTN_HOME, 1, 0);
+        composer_button(&c, BTN_HOME, 0, 0);
+        check(composer_modal(&c) == COMPOSER_MODAL_NONE, "HOME keeps the wave");
+        c.toast_on = 0; /* the cancel toast is a test artifact in the next frame */
+
+        c.inst = 0; /* lead, pulse 1 */
+        goto_page(&c, PG_ENV);
+        check(c.env_sweep == 0, "ENV starts on the envelope");
+        composer_button(&c, BTN_SELECT, 1, 0);
+        composer_button(&c, BTN_SELECT, 0, 0);
+        check(c.env_sweep == 1, "SEL switches to SWEEP");
+        turn(&c, ENC_K1, 2);
+        turn(&c, ENC_K2, 2);
+        turn(&c, ENC_K3, 3);
+        dump(&c, "sweep-view", dir);
+        composer_button(&c, BTN_SELECT, 1, 0);
+        composer_button(&c, BTN_SELECT, 0, 0);
+        check(c.env_sweep == 0, "SEL switches back to ENVELOPE");
+        c.toast_on = 0;
+
+        /* New instrument: CURSOR past the last one asks first. */
+        c.inst = (int16_t)(song.instrument_count - 1);
+        goto_page(&c, PG_INSTRUMENT);
+        turn(&c, ENC_CURSOR, 1);
+        check(composer_modal(&c) == COMPOSER_MODAL_NEW_INSTRUMENT, "CURSOR past last asks NEW INSTRUMENT");
+        dump(&c, "dialog-new-instrument", dir);
+        composer_button(&c, BTN_HOME, 1, 0);
+        composer_button(&c, BTN_HOME, 0, 0);
+        c.toast_on = 0;
+
+        /* Type picker creates a disposable instrument; EDIT+K4 asks before delete. */
+        composer_button(&c, BTN_EDIT, 1, 0);
+        composer_button(&c, BTN_SELECT, 1, 0);
+        composer_button(&c, BTN_SELECT, 0, 0);
+        turn(&c, ENC_K2, 2); /* CURSOR/K1/K2/PAGE pick the type: WAVE */
+        composer_button(&c, BTN_SELECT, 1, 0);
+        composer_button(&c, BTN_SELECT, 0, 0);
+        composer_button(&c, BTN_EDIT, 0, 0);
+        c.toast_on = 0;
+        check(composer_voice(&c) == BAX_VOICE_WAVE, "type picker made a WAVE instrument");
+        turn(&c, ENC_CURSOR, 0);
+        composer_button(&c, BTN_EDIT, 1, 0);
+        turn(&c, ENC_K4, 1); /* EDIT+K3 rename, EDIT+K4 delete */
+        check(composer_modal(&c) == COMPOSER_MODAL_DELETE_INSTRUMENT,
+              "EDIT+K4 asks before deleting");
+        dump(&c, "dialog-delete-instrument", dir);
+        composer_button(&c, BTN_HOME, 1, 0);
+        composer_button(&c, BTN_HOME, 0, 0);
+        composer_button(&c, BTN_EDIT, 0, 0);
+        c.toast_on = 0;
+
+        /* Long name: the header must fit and the voice label stay right-aligned. */
+        strcpy(song.instruments[0].name, "MELODY_HOLD_VERY_LONG_INSTRUMENT");
+        c.inst = 0;
+        goto_page(&c, PG_INSTRUMENT);
+        dump(&c, "instrument-long-name", dir);
+        strcpy(song.instruments[0].name, saved);
+        c.inst = 0;
+    }
 
     /* Help card overlay (HOME held) on the Pattern page. */
     c.nav.help = 1;

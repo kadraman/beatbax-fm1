@@ -72,6 +72,16 @@ static const char *g_out_dir;
 /* Helpers                                                                   */
 /* ------------------------------------------------------------------------ */
 
+/* Control-table context (feature 013): the focused voice and the Song shape.
+ * One static scratch per call keeps `ctl_*(page, ..., ctx_for(...))` terse in
+ * the table checks below; never use it twice in one expression. */
+static const ctl_ctx_t *ctx_for(int voice, int structured) {
+    static ctl_ctx_t ctx;
+    ctx.voice = voice;
+    ctx.structured = structured;
+    return &ctx;
+}
+
 static char *write_text(const bax_song_t *song) {
     char *out = NULL;
     size_t len = 0;
@@ -316,28 +326,37 @@ static void test_controls(void) {
     CHECK(CTL_HELP_LINES == BTN_COUNT + ENC_COUNT + 2);
     for (size_t i = 0; i < sizeof(seen) / sizeof(seen[0]); i++) CHECK(seen[i] == 1);
 
-    /* FR-004: every page x control has a job or an explicit unused response. */
+    /* FR-004: every page x control has a job or an explicit unused response.
+       The Song page is checked in its builder shape, where PAGE/CURSOR work. */
     int unused_total = 0;
     for (int p = 0; p < PG_COUNT; p++) {
+        int structured = (p == PG_SONG) ? 1 : 0;
         for (int i = 0; i < CTL_HELP_LINES; i++) {
             ctl_control_t c = ctl_help_control(i);
-            ctl_job_t j = ctl_job((page_t)p, c);
+            ctl_job_t j = ctl_job((page_t)p, c, ctx_for(BAX_VOICE_PULSE1, structured));
             CHECK(j.label != NULL && j.label[0] != '\0');
             if (j.unused) {
                 unused_total++;
                 char buf[64];
-                ctl_unused_text((page_t)p, c, buf, sizeof(buf));
+                ctl_unused_text((page_t)p, c, ctx_for(BAX_VOICE_PULSE1, structured), buf, sizeof(buf));
                 CHECK(strlen(buf) > 6 && strstr(buf, ctl_control_name(c)) == buf);
             }
         }
         /* FR-003: K1-K4 are four labeled parameters on every page, for every voice. */
         for (int k = 0; k < 4; k++) {
             for (int v = 0; v <= BAX_VOICE_NOISE; v++) {
-                const char *l = ctl_knob_label((page_t)p, k, v);
+                const char *l = ctl_knob_label((page_t)p, k, ctx_for(v, structured));
                 CHECK(l[0] != '\0' && l[0] != '@' && strcmp(l, "?") != 0);
             }
             ctl_control_t kc = { CTL_ENCODER, (uint8_t)k };
-            CHECK(!ctl_job((page_t)p, kc).unused);
+            /* A knob may be explicitly unused ("UNUSED HERE" is what the panel
+               shows for it); everything else must have a job. */
+            ctl_job_t kj = ctl_job((page_t)p, kc, ctx_for(BAX_VOICE_PULSE1, structured));
+            CHECK(kj.label[0] != '\0' && kj.label[0] != '@');
+            if (kj.unused) {
+                CHECK(strcmp(ctl_knob_label((page_t)p, k, ctx_for(BAX_VOICE_PULSE1, structured)),
+                             "UNUSED HERE") == 0);
+            }
         }
         /* Controls that always work. */
         static const ctl_button_t always[] = { BTN_SEQ, BTN_HOME, BTN_ENV, BTN_LFO, BTN_FX,
@@ -345,23 +364,90 @@ static void test_controls(void) {
                                                BTN_PLAY, BTN_REC, BTN_SAVE };
         for (size_t a = 0; a < sizeof(always) / sizeof(always[0]); a++) {
             ctl_control_t bc = { CTL_BUTTON, (uint8_t)always[a] };
-            CHECK(!ctl_job((page_t)p, bc).unused);
+            CHECK(!ctl_job((page_t)p, bc, ctx_for(BAX_VOICE_PULSE1, structured)).unused);
         }
         ctl_control_t keys = { CTL_NOTE_KEY, 0 };
         ctl_control_t master = { CTL_MASTER, 0 };
-        CHECK(!ctl_job((page_t)p, keys).unused && !ctl_job((page_t)p, master).unused);
+        CHECK(!ctl_job((page_t)p, keys, ctx_for(BAX_VOICE_PULSE1, structured)).unused &&
+              !ctl_job((page_t)p, master, ctx_for(BAX_VOICE_PULSE1, structured)).unused);
     }
     CHECK(unused_total > 0);
 
-    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, BAX_VOICE_PULSE1), "DUTY") == 0);
-    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, BAX_VOICE_WAVE), "WAVE VOL") == 0);
-    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, BAX_VOICE_NOISE), "WIDTH") == 0);
-    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, BAX_VOICE_PULSE1), "VOLUME") == 0);
-    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, BAX_VOICE_NOISE), "VOLUME") == 0);
-    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, BAX_VOICE_WAVE), "UNUSED HERE") == 0);
-    CHECK(strcmp(ctl_knob_label(PG_ENV, 0, BAX_VOICE_WAVE), "SAMPLE") == 0);
-    CHECK(strcmp(ctl_knob_label(PG_ENV, 0, BAX_VOICE_PULSE2), "LEVEL") == 0);
-    CHECK(strcmp(ctl_knob_label(PG_ENV, 2, BAX_VOICE_NOISE), "PERIOD") == 0);
+    /* Feature 013: the Song page has two maps and the movement encoders work on
+       the builder one; PAGE is unused only on the classic shape. */
+    {
+        ctl_control_t cursor = { CTL_ENCODER, ENC_CURSOR };
+        ctl_control_t page = { CTL_ENCODER, ENC_PAGE };
+        ctl_control_t select = { CTL_BUTTON, BTN_SELECT };
+        ctl_control_t edit = { CTL_BUTTON, BTN_EDIT };
+        CHECK(!ctl_job(PG_SONG, cursor, ctx_for(BAX_VOICE_PULSE1, 1)).unused);
+        CHECK(!ctl_job(PG_SONG, page, ctx_for(BAX_VOICE_PULSE1, 1)).unused);
+        CHECK(ctl_job(PG_SONG, page, ctx_for(BAX_VOICE_PULSE1, 0)).unused);
+        CHECK(strcmp(ctl_job(PG_SONG, cursor, ctx_for(BAX_VOICE_PULSE1, 1)).label, "SECTION") == 0);
+        CHECK(strcmp(ctl_job(PG_SONG, page, ctx_for(BAX_VOICE_PULSE1, 1)).label, "ROLE") == 0);
+        CHECK(strcmp(ctl_job(PG_SONG, select, ctx_for(BAX_VOICE_PULSE1, 1)).label,
+                     "OPEN PATTERN / ADD (+)") == 0);
+        CHECK(strcmp(ctl_job(PG_SONG, select, ctx_for(BAX_VOICE_PULSE1, 0)).label, "MAKE SECTIONAL") == 0);
+        CHECK(strcmp(ctl_job(PG_SONG, edit, ctx_for(BAX_VOICE_PULSE1, 1)).label,
+                     "PATTERN (+K1) / RENAME (+CURSOR)") == 0);
+        CHECK(ctl_job(PG_SONG, edit, ctx_for(BAX_VOICE_PULSE1, 0)).unused);
+        CHECK(strcmp(ctl_knob_label(PG_SONG, 0, ctx_for(BAX_VOICE_PULSE1, 1)), "PATTERN") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_SONG, 1, ctx_for(BAX_VOICE_PULSE1, 1)), "INSTRUMENT") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_SONG, 2, ctx_for(BAX_VOICE_PULSE1, 1)), "TEMPO") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_SONG, 3, ctx_for(BAX_VOICE_PULSE1, 1)), "FORM") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_SONG, 0, ctx_for(BAX_VOICE_PULSE1, 0)), "TEMPO") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_SONG, 2, ctx_for(BAX_VOICE_PULSE1, 0)), "CHANNEL") == 0);
+    }
+
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, ctx_for(BAX_VOICE_PULSE1, 0)), "DUTY") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, ctx_for(BAX_VOICE_WAVE, 0)), "SAMPLE") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, ctx_for(BAX_VOICE_NOISE, 0)), "WIDTH") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, ctx_for(BAX_VOICE_PULSE1, 0)), "LEVEL") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, ctx_for(BAX_VOICE_NOISE, 0)), "LEVEL") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, ctx_for(BAX_VOICE_WAVE, 0)), "WAVE VOL") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 2, ctx_for(BAX_VOICE_PULSE1, 0)), "PERIOD") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 2, ctx_for(BAX_VOICE_NOISE, 0)), "PERIOD") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 2, ctx_for(BAX_VOICE_WAVE, 0)), "PRESET") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 3, ctx_for(BAX_VOICE_PULSE1, 0)), "UNUSED HERE") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 3, ctx_for(BAX_VOICE_PULSE2, 0)), "UNUSED HERE") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 3, ctx_for(BAX_VOICE_NOISE, 0)), "LENGTH") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 3, ctx_for(BAX_VOICE_WAVE, 0)), "UNUSED HERE") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_ENV, 0, ctx_for(BAX_VOICE_WAVE, 0)), "SAMPLE") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_ENV, 0, ctx_for(BAX_VOICE_PULSE2, 0)), "LEVEL") == 0);
+    CHECK(strcmp(ctl_knob_label(PG_ENV, 2, ctx_for(BAX_VOICE_NOISE, 0)), "PERIOD") == 0);
+
+    /* Feature 016: ENV on Pulse 1 has an ENVELOPE and a SWEEP view; the
+       Instrument page is the same list for every voice. */
+    {
+        ctl_control_t cur = { CTL_ENCODER, ENC_CURSOR };
+        ctl_control_t pg = { CTL_ENCODER, ENC_PAGE };
+        ctl_control_t sel = { CTL_BUTTON, BTN_SELECT };
+        ctl_control_t edit = { CTL_BUTTON, BTN_EDIT };
+        ctl_ctx_t p1 = { BAX_VOICE_PULSE1, 0, 0 };
+        ctl_ctx_t p1s = { BAX_VOICE_PULSE1, 0, 1 };
+        ctl_ctx_t wv = { BAX_VOICE_WAVE, 0, 0 };
+        ctl_ctx_t p2 = { BAX_VOICE_PULSE2, 0, 0 };
+        CHECK(strcmp(ctl_job(PG_ENV, pg, &wv).label, "PAGE OF 16 SAMPLES") == 0);
+        CHECK(strcmp(ctl_job(PG_ENV, cur, &wv).label, "WAVE SAMPLE") == 0);
+        CHECK(ctl_job(PG_ENV, pg, &p1).unused);
+        CHECK(ctl_job(PG_ENV, cur, &p1).unused);
+        CHECK(strcmp(ctl_job(PG_ENV, sel, &p1).label, "SWEEP") == 0);
+        CHECK(strcmp(ctl_job(PG_ENV, sel, &p1s).label, "ENVELOPE") == 0);
+        CHECK(strcmp(ctl_job(PG_ENV, sel, &wv).label, "WAVE LIST") == 0);
+        CHECK(strcmp(ctl_job(PG_ENV, sel, &p2).label, "DONE (BACK)") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_ENV, 0, &p1s), "TIME") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_ENV, 1, &p1s), "MODE") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_ENV, 2, &p1s), "SHIFT") == 0);
+        CHECK(strcmp(ctl_job(PG_INSTRUMENT, pg, &p1).label, "PAGE OF 8 INSTRUMENTS") == 0);
+        CHECK(strcmp(ctl_job(PG_INSTRUMENT, pg, &wv).label, "PAGE OF 8 INSTRUMENTS") == 0);
+        CHECK(strcmp(ctl_job(PG_INSTRUMENT, cur, &wv).label, "INSTRUMENT") == 0);
+        CHECK(strcmp(ctl_job(PG_INSTRUMENT, edit, &p1).label,
+                     "NEW (+SEL) RENAME (+K3) DELETE (+K4)") == 0);
+        CHECK(strcmp(ctl_job(PG_INSTRUMENT, edit, &wv).label,
+                     "NEW (+SEL) RENAME (+K3) DELETE (+K4)") == 0);
+        CHECK(ctl_job(PG_INSTRUMENT, (ctl_control_t){ CTL_ENCODER, ENC_K4 }, &p1).unused);
+        CHECK(ctl_job(PG_INSTRUMENT, (ctl_control_t){ CTL_ENCODER, ENC_K4 }, &p2).unused);
+    }
 }
 
 /* ------------------------------------------------------------------------ */
@@ -510,7 +596,8 @@ static void test_edit_instruments(void) {
     CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_VOL, 0, 2), EDIT_OK);
     CHECK(edit_inst_get(&s, 2, IP_WAVE_VOL, 0) == 50);
     CHECK_ST(edit_inst_adjust(&s, 0, IP_WAVE_VOL, 0, 1), EDIT_WRONG_VOICE);
-    CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) == 3); /* triangle: 0,1,2,3.. */
+    CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) ==
+          (int)edit_wave_preset_sample(EDIT_WAVE_DEFAULT, 3)); /* default TRIANGLE */
     CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, 3, 100), EDIT_OK);
     CHECK(edit_inst_get(&s, 2, IP_WAVE_SAMPLE, 3) == 15);
     CHECK_ST(edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, 3, -100), EDIT_OK);
@@ -523,9 +610,23 @@ static void test_edit_instruments(void) {
         for (int i = 0; i < 32; i++) CHECK(s.instruments[2].wave.samples[i] <= 15);
         CHECK(idempotent(&s, "wave preset"));
     }
-    CHECK(s.instruments[2].wave.samples[15] == 10); /* last preset: sine (held 2x) */
-    CHECK_ST(edit_inst_wave_preset(&s, 2, 9), EDIT_RANGE);
+    CHECK(s.instruments[2].wave.samples[15] ==
+          (int)edit_wave_preset_sample(EDIT_WAVE_PRESETS - 1, 15)); /* last preset: METAL */
+    CHECK_ST(edit_inst_wave_preset(&s, 2, EDIT_WAVE_PRESETS), EDIT_RANGE);
     CHECK_ST(edit_inst_wave_preset(&s, 0, 0), EDIT_WRONG_VOICE);
+
+    /* Pulse 1 sweep: atomically settable, serialized, refused on other voices. */
+    CHECK_ST(edit_inst_set_sweep(&s, 0, 1, 2, BAX_SWEEP_DIR_DOWN, 3), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_SWEEP_PRESENT, 0) == 1);
+    CHECK(edit_inst_get(&s, 0, IP_SWEEP_TIME, 0) == 2);
+    CHECK(edit_inst_get(&s, 0, IP_SWEEP_DIR, 0) == (int)BAX_SWEEP_DIR_DOWN);
+    CHECK(edit_inst_get(&s, 0, IP_SWEEP_SHIFT, 0) == 3);
+    CHECK(song_contains(&s, "sweep={\"time\":2,\"direction\":\"down\",\"shift\":3}"));
+    CHECK(idempotent(&s, "sweep"));
+    CHECK_ST(edit_inst_set_sweep(&s, 1, 1, 0, 0, 0), EDIT_WRONG_VOICE);
+    CHECK_ST(edit_inst_adjust(&s, 0, IP_SWEEP_TIME, 0, 9), EDIT_OK);
+    CHECK(edit_inst_get(&s, 0, IP_SWEEP_TIME, 0) == 7);
+    CHECK_ST(edit_inst_adjust(&s, 1, IP_SWEEP_TIME, 0, 1), EDIT_WRONG_VOICE);
 
     /* Noise width. */
     CHECK(edit_inst_get(&s, 3, IP_NOISE_WIDTH, 0) == 15);
@@ -565,6 +666,42 @@ static void test_edit_instruments(void) {
     for (int k = 0; k < 16; k++) edit_inst_adjust(&s, 2, IP_WAVE_SAMPLE, k, 99);
     dump_song(&s, "inst_max");
     CHECK(idempotent(&s, "instrument extremes"));
+
+    /* New instrument types, rename with reference rewriting, guarded delete. */
+    {
+        bax_song_t r;
+        size_t idx, wv, nz;
+        bax_song_init(&r);
+        CHECK_ST(edit_inst_new_type(&r, BAX_VOICE_PULSE2, &idx), EDIT_OK);
+        CHECK_ST(edit_inst_new_type(&r, BAX_VOICE_WAVE, &wv), EDIT_OK);
+        CHECK_ST(edit_inst_new_type(&r, BAX_VOICE_NOISE, &nz), EDIT_OK);
+        CHECK(r.instruments[idx].type == BAX_VOICE_PULSE2 && r.instruments[idx].duty_x1000 == 50000);
+        CHECK(r.instruments[wv].type == BAX_VOICE_WAVE && r.instruments[wv].wave.count == 32);
+        CHECK(r.instruments[nz].type == BAX_VOICE_NOISE && r.instruments[nz].noise_width == 15);
+        CHECK(r.instruments[idx].env.present && r.instruments[idx].env.level == 15);
+        CHECK(r.instruments[nz].env.present && r.instruments[nz].env.direction == BAX_ENV_DIR_FLAT);
+        bax_song_free(&r);
+
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "inst stab type=pulse2 duty=50\n"
+                         "pat p = lead . .\n"
+                         "seq s = p\n"
+                         "channel 1 => inst lead seq s\n", &r));
+        CHECK_ST(edit_inst_rename(&r, 0, "melody"), EDIT_OK);
+        CHECK(song_contains(&r, "inst melody type=pulse1 duty=50"));
+        CHECK(song_contains(&r, "pat p = melody . ."));
+        CHECK(song_contains(&r, "channel 1 => inst melody seq s"));
+        CHECK_ST(edit_inst_rename(&r, 0, "stab"), EDIT_NAME_TAKEN);
+        CHECK_ST(edit_inst_delete(&r, 0), EDIT_INST_IN_USE); /* referenced by channel + hit */
+        CHECK(r.instrument_count == 2);
+        /* stab is unused: it can be deleted. */
+        CHECK_ST(edit_inst_delete(&r, 1), EDIT_OK);
+        CHECK(r.instrument_count == 1);
+        CHECK(idempotent(&r, "instrument rename/delete"));
+        bax_song_free(&r);
+    }
+
     bax_song_free(&s);
 }
 
@@ -1077,38 +1214,39 @@ static void test_builder_edges(void) {
     }
 
     /* One tile in the mel lane: the first turn only selects it, then turns
-     * cycle that tile's pattern. No tile is appended and sec_pat stays valid. */
+     * cycle that tile's pattern. No tile is appended and sec_pat stays valid.
+     * (Feature 013: the tile cursor is K1; CURSOR/PAGE move the grid.) */
     {
         bax_section_part_t *mel = test_role_part(&s, "intro", "mel");
         CHECK(mel && mel->pattern_count == 1);
         if (mel) {
             /* One-tile lane: a plain turn only moves the cursor (tile -> the
                "+" append slot -> back). It never edits and never appends. */
-            turn(&c, ENC_K3, 1); /* select tile 0 */
+            turn(&c, ENC_K1, 1); /* select tile 0 */
             CHECK(c.sec_pat == 0);
             CHECK(strcmp(mel->patterns[0], "mel_a") == 0);
-            turn(&c, ENC_K3, 1); /* the "+" slot */
+            turn(&c, ENC_K1, 1); /* the "+" slot */
             CHECK(c.sec_pat == 1 && mel->pattern_count == 1);
             CHECK(strcmp(mel->patterns[0], "mel_a") == 0);
-            turn(&c, ENC_K3, -1); /* back to the tile */
+            turn(&c, ENC_K1, -1); /* back to the tile */
             CHECK(c.sec_pat == 0 && mel->pattern_count == 1);
-            /* EDIT+K3 cycles the selected tile's pattern, clamped: turning back
+            /* EDIT+K1 cycles the selected tile's pattern, clamped: turning back
                and forth changes that tile instead of appending tiles. */
             composer_button(&c, BTN_EDIT, 1, 0);
-            turn(&c, ENC_K3, 1);
+            turn(&c, ENC_K1, 1);
             composer_button(&c, BTN_EDIT, 0, 0);
             CHECK(mel->pattern_count == 1 && c.sec_pat == 0);
             CHECK(strcmp(mel->patterns[0], "mel_a") != 0);
             composer_button(&c, BTN_EDIT, 1, 0);
-            turn(&c, ENC_K3, -1);
-            turn(&c, ENC_K3, 1);
+            turn(&c, ENC_K1, -1);
+            turn(&c, ENC_K1, 1);
             composer_button(&c, BTN_EDIT, 0, 0);
             CHECK(mel->pattern_count == 1 && c.sec_pat == 0);
-            /* EDIT+K3 on the "+" slot appends a tile. */
-            turn(&c, ENC_K3, 1); /* to "+" */
+            /* EDIT+K1 on the "+" slot appends a tile. */
+            turn(&c, ENC_K1, 1); /* to "+" */
             CHECK(c.sec_pat == 1 && mel->pattern_count == 1);
             composer_button(&c, BTN_EDIT, 1, 0);
-            turn(&c, ENC_K3, 1);
+            turn(&c, ENC_K1, 1);
             composer_button(&c, BTN_EDIT, 0, 0);
             CHECK(mel->pattern_count == 2);
             CHECK(c.sec_pat == 1);
@@ -1116,7 +1254,7 @@ static void test_builder_edges(void) {
     }
 
     /* Three tiles in one role: the cursor reaches the middle tile, navigation
-       leaves the patterns untouched, and EDIT+K3 edits only the selected tile. */
+       leaves the patterns untouched, and EDIT+K1 edits only the selected tile. */
     {
         bax_song_t s3;
         CHECK(parse_text("chip gameboy\nbpm 120\n"
@@ -1135,13 +1273,13 @@ static void test_builder_edges(void) {
             CHECK_ST(edit_section_insert_pattern(&s3, 0, 0, 2, 2), EDIT_OK);
             CHECK(pm->pattern_count == 3);
             c3.sec_pat = -1;
-            turn(&c3, ENC_K3, 1); /* tile 0 */
+            turn(&c3, ENC_K1, 1); /* tile 0 */
             CHECK(c3.sec_pat == 0);
-            turn(&c3, ENC_K3, 1); /* tile 1: the middle tile */
+            turn(&c3, ENC_K1, 1); /* tile 1: the middle tile */
             CHECK(c3.sec_pat == 1);
-            turn(&c3, ENC_K3, 1); /* tile 2 */
+            turn(&c3, ENC_K1, 1); /* tile 2 */
             CHECK(c3.sec_pat == 2);
-            turn(&c3, ENC_K3, -1); /* back to the middle tile */
+            turn(&c3, ENC_K1, -1); /* back to the middle tile */
             CHECK(c3.sec_pat == 1);
             /* Navigation changed nothing. */
             CHECK(strcmp(pm->patterns[0], "a1") == 0);
@@ -1149,7 +1287,7 @@ static void test_builder_edges(void) {
             CHECK(strcmp(pm->patterns[2], "a3") == 0);
             /* Editing the middle tile changes only that tile. */
             composer_button(&c3, BTN_EDIT, 1, 0);
-            turn(&c3, ENC_K3, 1);
+            turn(&c3, ENC_K1, 1);
             composer_button(&c3, BTN_EDIT, 0, 0);
             CHECK(c3.sec_pat == 1);
             CHECK(strcmp(pm->patterns[0], "a1") == 0);
@@ -1447,8 +1585,8 @@ static void test_controller(void) {
         bax_song_free(&bare);
     }
 
-    /* Structured song: Song K4 picks the instrument for the selected role's
-     * channel (the auto-form `inst=` list) instead of saying UNUSED HERE. */
+    /* Structured song: CURSOR/PAGE move the grid (section/role) and K1-K4 edit
+     * values (feature 013). */
     {
         bax_song_t ss;
         CHECK(parse_text("chip gameboy\nbpm 120\n"
@@ -1457,22 +1595,78 @@ static void test_controller(void) {
                          "pat mel_a = C4 . E4 .\npat harm_a = E4 . . .\n"
                          "pat bass_a = C3 . . .\npat drum_a = kick . . .\n"
                          "section intro use mel_a harm_a bass_a drum_a\n"
-                         "form main = intro\n"
+                         "section verse use mel_a harm_a bass_a drum_a\n"
+                         "form main = intro verse\n"
                          "channel auto form main inst=lead|arp|bass|kick\n", &ss));
-        CHECK(ss.channel_auto_form && ss.section_count == 1 && ss.form_count == 1);
+        CHECK(ss.channel_auto_form && ss.section_count == 2 && ss.form_count == 1);
         composer_t sc;
         composer_init(&sc, &ss);
         g_now += 100;
         CHECK(composer_page(&sc) == PG_SONG);
         CHECK(edit_auto_form_inst_index(&ss, 0) == 0);
+
+        /* PAGE = ROLE (vertical), clamped, and never "unused" here. */
+        turn(&sc, ENC_PAGE, 1);
+        CHECK(sc.role_cursor == 1);
+        CHECK(!toast_is(&sc, "PAGE: UNUSED HERE"));
+        turn(&sc, ENC_PAGE, 9);
+        CHECK(sc.role_cursor == EDIT_ROLE_COUNT - 1);
+        turn(&sc, ENC_PAGE, -9);
+        CHECK(sc.role_cursor == 0);
+
+        /* CURSOR = SECTION (horizontal) plus the trailing "+" stop: turning onto
+           it never creates; SELECT there adds the section (feature 013). */
+        CHECK(sc.sec_cursor == 0);
+        turn(&sc, ENC_CURSOR, 1);
+        CHECK(sc.sec_cursor == 1);
+        turn(&sc, ENC_CURSOR, 1);
+        CHECK(sc.sec_cursor == 2 && ss.forms[0].section_count == 2); /* on "+" */
+        turn(&sc, ENC_CURSOR, 1);                                    /* clamped */
+        CHECK(sc.sec_cursor == 2 && ss.forms[0].section_count == 2);
+        sc.now = g_now;        /* `turn` does not advance the clock; toasts need it */
+        turn(&sc, ENC_K1, 1); /* no tile to edit on "+" */
+        CHECK(toast_is(&sc, "SELECT: ADD SECTION"));
+        press(&sc, BTN_SELECT); /* SELECT asks first (feature 016) */
+        CHECK(ss.section_count == 2 && composer_modal(&sc) == COMPOSER_MODAL_NEW_SECTION);
+        press(&sc, BTN_HOME); /* HOME cancels: nothing is added */
+        CHECK(ss.section_count == 2 && composer_modal(&sc) == COMPOSER_MODAL_NONE);
+        press(&sc, BTN_SELECT);
+        press(&sc, BTN_SELECT); /* SEL on the card confirms */
+        CHECK(ss.section_count == 3 && ss.forms[0].section_count == 3);
+        CHECK(sc.sec_cursor == 2);
+        CHECK(composer_page(&sc) == PG_SONG); /* adding stays on the Song page */
+        turn(&sc, ENC_CURSOR, -1);
+        CHECK(sc.sec_cursor == 1);
+        turn(&sc, ENC_CURSOR, -1);
+        CHECK(sc.sec_cursor == 0);
+
+        /* K2 = INSTRUMENT for the selected role's channel (was K4). */
         {
             int before = edit_auto_form_inst_index(&ss, 1);
-            turn(&sc, ENC_K2, 1); /* role 2 (harm) */
+            turn(&sc, ENC_PAGE, 1); /* role 2 (harm) */
             CHECK(sc.role_cursor == 1);
-            turn(&sc, ENC_K4, 1); /* next instrument for that role */
+            turn(&sc, ENC_K2, 1); /* next instrument for that role */
             CHECK(edit_auto_form_inst_index(&ss, 1) == before + 1);
-            turn(&sc, ENC_K4, -1);
+            turn(&sc, ENC_K2, -1);
             CHECK(edit_auto_form_inst_index(&ss, 1) == before);
+        }
+
+        /* K3 = TEMPO; K4 = FORM (a single-form song cannot move). */
+        turn(&sc, ENC_K3, 1);
+        CHECK(ss.bpm == 121);
+        turn(&sc, ENC_K3, -1);
+        CHECK(ss.bpm == 120);
+        turn(&sc, ENC_K4, 1);
+        CHECK(ss.steps_per_bar == 16); /* Steps/bar is not a Song knob (015) */
+        CHECK(sc.form_cursor == 0);
+
+        /* K1 = PATTERN: a plain turn moves only the tile cursor. */
+        {
+            int before_pat = sc.sec_pat;
+            const bax_section_part_t *harm = test_role_part(&ss, "intro", "harm");
+            turn(&sc, ENC_K1, 1);
+            CHECK(sc.sec_pat != before_pat);
+            CHECK(harm && strcmp(harm->patterns[0], "harm_a") == 0);
         }
         CHECK_ST(edit_auto_form_set_inst(&ss, 1, "nope"), EDIT_NOT_FOUND);
         CHECK_ST(edit_auto_form_set_inst(&ss, 1, ""), EDIT_RANGE);
@@ -1547,7 +1741,13 @@ static void test_controller(void) {
 
     /* Sequence. */
     CHECK(composer_page(&c) == PG_SEQUENCE);
-    press(&c, BTN_SELECT); /* add the NEXT pattern after the cursor */
+    press(&c, BTN_SELECT); /* SELECT asks which pattern (feature 016) */
+    CHECK(composer_modal(&c) == COMPOSER_MODAL_PICK_PATTERN);
+    press(&c, BTN_HOME); /* HOME cancels: nothing added */
+    CHECK(s.sequences[0].item_count == 1 && composer_modal(&c) == COMPOSER_MODAL_NONE);
+    press(&c, BTN_SELECT);
+    CHECK(composer_modal(&c) == COMPOSER_MODAL_PICK_PATTERN);
+    press(&c, BTN_SELECT); /* confirm the offered pattern */
     CHECK(s.sequences[0].item_count == 2 && c.tile == 1);
     CHECK(strcmp(s.sequences[0].items[1].pattern_name, "p2") == 0);
     turn(&c, ENC_K1, 1); /* tile pattern p2 -> p3 */
@@ -1567,9 +1767,9 @@ static void test_controller(void) {
     CHECK(strcmp(s.channels[0].ref_names[0], "s2") == 0);
     turn(&c, ENC_K3, -1);
     CHECK(strcmp(s.channels[0].ref_names[0], "s1") == 0);
-    turn(&c, ENC_K4, 1); /* channel 2 */
+    turn(&c, ENC_PAGE, 1); /* PAGE moves down the channel lanes */
     CHECK(c.channel == 1 && c.pat == 1 && c.inst == 1);
-    turn(&c, ENC_K4, -1);
+    turn(&c, ENC_PAGE, -1);
     CHECK(c.channel == 0);
 
     /* Instrument screen and envelope page. */
@@ -1580,26 +1780,30 @@ static void test_controller(void) {
     turn(&c, ENC_K1, 1);
     CHECK(s.instruments[0].duty_x1000 == 75000);
     turn(&c, ENC_K2, -1);
-    CHECK(s.instruments[0].vol == 14);
-    turn(&c, ENC_K4, 5);
-    CHECK(s.instruments[0].length == 4);
-    turn(&c, ENC_K4, -1);
-    CHECK(s.instruments[0].length == 3);
+    CHECK(s.instruments[0].env.level == 11); /* LEVEL = envelope start */
+    turn(&c, ENC_K3, 5);
+    CHECK(s.instruments[0].env.period == 6); /* PERIOD */
+    turn(&c, ENC_K3, -1);
+    CHECK(s.instruments[0].env.period == 5);
     press(&c, BTN_ENV);
     CHECK(composer_page(&c) == PG_ENV);
     turn(&c, ENC_K1, -2);
-    CHECK(s.instruments[0].env.level == 10);
+    CHECK(s.instruments[0].env.level == 9);
     turn(&c, ENC_K3, 2);
-    CHECK(s.instruments[0].env.period == 3);
+    CHECK(s.instruments[0].env.period == 7);
     turn(&c, ENC_CURSOR, 1);
-    CHECK(toast_is(&c, "CURSOR: WAVE INSTRUMENT ONLY"));
+    CHECK(toast_is(&c, "CURSOR: UNUSED HERE"));
     press(&c, BTN_SELECT);
-    CHECK(toast_is(&c, "NOT A WAVE INSTRUMENT"));
+    CHECK(c.env_sweep == 1);
+    CHECK(toast_is(&c, "SWEEP"));
+    press(&c, BTN_SELECT);
+    CHECK(c.env_sweep == 0);
+    CHECK(toast_is(&c, "ENVELOPE"));
     press(&c, BTN_HOME);
     CHECK(composer_page(&c) == PG_INSTRUMENT);
 
-    /* Audition uses the instrument shown on instrument pages. */
-    turn(&c, ENC_K3, 1);
+    /* Audition uses the instrument shown on instrument pages (CURSOR selects it). */
+    turn(&c, ENC_CURSOR, 1);
     composer_take_events(&c);
     key(&c, 0);
     CHECK(c.audition_inst == 1);
@@ -1617,17 +1821,26 @@ static void test_controller(void) {
     int before_sample = s.instruments[2].wave.samples[4];
     turn(&c, ENC_K1, -1);
     CHECK(s.instruments[2].wave.samples[4] == before_sample - 1);
-    turn(&c, ENC_K3, 1); /* preset: saw */
-    CHECK(s.instruments[2].wave.samples[7] == 3); /* saw 32: i/2 */
-    press(&c, BTN_SELECT); /* next preset: square */
-    CHECK(s.instruments[2].wave.samples[7] == 15 && s.instruments[2].wave.samples[16] == 0);
+    turn(&c, ENC_K3, 1); /* opens PICK WAVE */
+    CHECK(composer_modal(&c) == COMPOSER_MODAL_PICK_WAVE);
+    turn(&c, ENC_CURSOR, 4); /* highlight SAW (bank 4) */
+    press(&c, BTN_SELECT);   /* choose -> confirm */
+    CHECK(composer_modal(&c) == COMPOSER_MODAL_CONFIRM_WAVE);
+    press(&c, BTN_SELECT);   /* replace */
+    CHECK(s.instruments[2].wave.samples[7] == 3); /* SAW: i/2 */
+    press(&c, BTN_SELECT);   /* WAVE LIST again */
+    turn(&c, ENC_CURSOR, -2); /* highlighted SAW -> SQUARE (bank 2) */
+    press(&c, BTN_SELECT);   /* choose */
+    press(&c, BTN_SELECT);   /* replace */
+    CHECK(s.instruments[2].wave.samples[7] == 0 && s.instruments[2].wave.samples[16] == 15);
     turn(&c, ENC_K2, -1);
     CHECK(s.instruments[2].wave_volume == 50);
-    turn(&c, ENC_CURSOR, 16); /* move into the second half; scrolls the window */
-    CHECK(c.wave_cursor == 20 && c.wave_scroll == 5 && s.instruments[2].wave.samples[20] == 0);
+    turn(&c, ENC_CURSOR, 16); /* walk to sample 20 (every sample is drawn) */
+    CHECK(c.wave_cursor == 20 && c.wave_scroll == 0 && s.instruments[2].wave.samples[20] == 15);
+    turn(&c, ENC_CURSOR, -16); /* sample 4 is low (0) again */
     turn(&c, ENC_FINE, 1);
     turn(&c, ENC_K1, 1); /* coarse sample step */
-    CHECK(s.instruments[2].wave.samples[20] == 5);
+    CHECK(s.instruments[2].wave.samples[4] == 5);
     turn(&c, ENC_FINE, -1);
     press(&c, BTN_HOME);
 
@@ -1712,7 +1925,7 @@ static void test_controller(void) {
     turn(&c, ENC_K2, -1); /* unmute channel 1 */
     CHECK(composer_audible_mask(&c) == 0x0F);
     turn(&c, ENC_K1, -3);
-    CHECK(s.instruments[0].vol == 11); /* 14 from the instrument page, minus 3 */
+    CHECK(s.instruments[0].env.level == 6); /* 9 - 3 on the envelope level */
     char *txt = write_text(&s);
     CHECK(!contains(txt, "mute") && !contains(txt, "solo")); /* never saved */
     bax_free(txt);
@@ -1899,6 +2112,633 @@ static void test_glyphs(void) {
     for (int ch = '0'; ch <= '9'; ch++) CHECK(glyph_defined((uint8_t)ch));
 }
 
+/* Feature 013, US2/US3: the Song page's strip follows the song's shape, from the
+ * one control table — including straight after the classic -> structured
+ * conversion (the 012 `SEL` action). */
+static void test_song_shape_labels(void) {
+    static grid_t g;
+    bax_song_t s;
+    bax_song_init(&s);
+    CHECK_ST(edit_new_song(&s), EDIT_OK);
+    composer_t c;
+    composer_init(&c, &s);
+    g_now = 5000;
+    nav_init(&c.nav);
+    CHECK(composer_page(&c) == PG_SONG);
+
+    /* Classic: the 005 strip. */
+    {
+        static const char *const labels[4] = { "TEMPO", "STEPS/BAR", "CHANNEL", "INSTRUMENT" };
+        render(&c, &g);
+        for (int k = 0; k < 4; k++) {
+            char got[GRID_COLS + 1];
+            row_text(&g, SCREEN_KNOB_FIRST_ROW + k, got);
+            CHECK(strncmp(got + 3, labels[k], strlen(labels[k])) == 0);
+        }
+    }
+
+    /* Convert (what `SEL` does on a classic song): the strip switches to the
+       builder map and the movement knobs stop being unused. */
+    CHECK_ST(edit_song_make_sectional(&s), EDIT_OK);
+    CHECK(s.form_count > 0 && s.section_count > 0 && s.channel_auto_form);
+    composer_init(&c, &s);
+    nav_init(&c.nav);
+    CHECK(composer_page(&c) == PG_SONG);
+    {
+        static const char *const labels[4] = { "PATTERN", "INSTRUMENT", "TEMPO", "FORM" };
+        render(&c, &g);
+        for (int k = 0; k < 4; k++) {
+            char got[GRID_COLS + 1];
+            row_text(&g, SCREEN_KNOB_FIRST_ROW + k, got);
+            CHECK(strncmp(got + 3, labels[k], strlen(labels[k])) == 0);
+        }
+    }
+
+    /* The values must follow those labels (fixbrief RB5). A classic resolver
+       would print the steps/bar under K2 and the channel instrument under K4. */
+    {
+        char val[24];
+        char bpm[16];
+        const bax_form_t *f = (c.form_cursor >= 0) ? &s.forms[c.form_cursor] : NULL;
+        snprintf(bpm, sizeof(bpm), "%d", s.bpm);
+        screens_knob_value(&c, 2, val, sizeof(val));
+        CHECK(strcmp(val, bpm) == 0);
+        screens_knob_value(&c, 3, val, sizeof(val));
+        CHECK(f != NULL && strcmp(val, f->name) == 0);
+        screens_knob_value(&c, 0, val, sizeof(val));
+        {
+            const bax_section_t *sec = (f && c.sec_cursor >= 0 &&
+                                        (size_t)c.sec_cursor < f->section_count)
+                ? bax_song_find_section(&s, f->section_names[c.sec_cursor]) : NULL;
+            int tile_ok = (sec == NULL) || strcmp(val, "NEW") == 0 || strcmp(val, "-") == 0 ||
+                          val[0] == '('; /* the tile count when no tile is selected */
+            for (int i = 0; sec && i < BAX_MAX_CHANNELS && !tile_ok; i++) {
+                const bax_section_part_t *part = &sec->parts[i];
+                if (c.sec_pat >= 0 && (size_t)c.sec_pat < part->pattern_count &&
+                    strcmp(val, part->patterns[c.sec_pat]) == 0)
+                    tile_ok = 1;
+            }
+            CHECK(tile_ok);
+            CHECK(strcmp(val, bpm) != 0); /* never the classic tempo value */
+        }
+    }
+
+    /* The help card of that shape says which knob moves the grid. CURSOR/PAGE
+       sit past the buttons, so scan every card of the card cycle. */
+    c.nav.help = 1;
+    {
+        int seen = 0;
+        int cards = help_card_count(&c);
+        CHECK(cards >= 1);
+        for (int card = 0; card < cards; card++) {
+            c.nav.home_down_at = g_now - (uint32_t)card * HELP_CARD_PAGE_MS;
+            render(&c, &g);
+            for (int r = 1; r <= HELP_LINES_PER_CARD; r++) {
+                char row[GRID_COLS + 1], next[GRID_COLS + 1];
+                row_text(&g, r, row);
+                for (int i = GRID_COLS - 1; i >= 0 && row[i] == ' '; i--) row[i] = '\0';
+                if (strcmp(row, "PAGE") != 0 && strcmp(row, "CURSOR") != 0) continue;
+                row_text(&g, r + 1, next);
+                for (int i = GRID_COLS - 1; i >= 0 && next[i] == ' '; i--) next[i] = '\0';
+                if (strcmp(row, "PAGE") == 0) CHECK(strcmp(next + 1, "ROLE") == 0);
+                else CHECK(strcmp(next + 1, "SECTION") == 0);
+                seen++;
+            }
+        }
+        CHECK(seen == 2);
+    }
+    c.nav.help = 0;
+    bax_song_free(&s);
+}
+
+/* Every cell's character, without the attributes: two renders that differ only
+ * in which cells are highlighted compare equal here. */
+static void grid_chars(const grid_t *g, char *out) {
+    int n = 0;
+    for (int r = 0; r < GRID_ROWS; r++) {
+        for (int col = 0; col < GRID_COLS; col++) out[n++] = (char)g->cell[r][col].ch;
+    }
+    out[n] = '\0';
+}
+
+/* FixBrief findings on PR #33 (fixbrief RB1 / RB3 / RB2). */
+static void test_review_fixes(void) {
+    /* RB3: a pick that cannot be inserted must not leave a new pattern behind. */
+    {
+        bax_song_t s;
+        composer_t c;
+        size_t before;
+        bax_song_init(&s);
+        CHECK_ST(edit_new_song(&s), EDIT_OK);
+        CHECK_ST(edit_song_make_sectional(&s), EDIT_OK);
+        composer_init(&c, &s);
+        g_now += 100;
+        nav_init(&c.nav);
+        nav_goto(&c.nav, SCREEN_SEQUENCE);
+        CHECK(composer_page(&c) == PG_SEQUENCE);
+        press(&c, BTN_SELECT);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_PICK_PATTERN);
+        turn(&c, ENC_CURSOR, 9); /* the caret clamps onto NEW */
+        before = s.pattern_count;
+        c.form_cursor = -1; /* the builder has no section left to insert into */
+        press(&c, BTN_SELECT);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+        CHECK(s.pattern_count == before); /* the rejected pick added nothing */
+        CHECK(toast_is(&c, "NO SECTION"));
+        bax_song_free(&s);
+    }
+
+    /* RB1: a name that cannot be written inside `inst(...)` is refused before any
+       reference is rewritten, so the pattern keeps its working token. */
+    {
+        bax_song_t s;
+        char longname[BAX_MAX_NAME_LEN];
+        memset(longname, 'A', 60);
+        longname[60] = '\0';
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "pat p1 = inst(lead) C4 . . .\n"
+                         "seq s1 = p1\n"
+                         "channel 1 => inst lead seq s1\n", &s));
+        CHECK(song_contains(&s, "inst(lead)"));
+        CHECK_ST(edit_inst_rename(&s, 0, longname), EDIT_NAME_LONG);
+        CHECK(song_contains(&s, "inst(lead)"));
+        CHECK(strcmp(s.instruments[0].name, "lead") == 0);
+        /* A name that still fits is accepted. */
+        CHECK_ST(edit_inst_rename(&s, 0, "lead_alt"), EDIT_OK);
+        CHECK(song_contains(&s, "inst(lead_alt)"));
+        bax_song_free(&s);
+    }
+
+    /* RB2: the grid wave preview follows the cursor's 16-sample block on the
+       Instrument page too, so K1 never edits a sample that is not drawn. */
+    {
+        bax_song_t s;
+        composer_t c;
+        static grid_t ga, gb;
+        static char ca[GRID_ROWS * GRID_COLS + 1];
+        static char cb[GRID_ROWS * GRID_COLS + 1];
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst w0 type=wave\n"
+                         "pat p1 = C4 . . .\n"
+                         "seq s1 = p1\n"
+                         "channel 1 => inst w0 seq s1\n", &s));
+        s.instruments[0].wave.count = 32;
+        for (int i = 0; i < 16; i++) s.instruments[0].wave.samples[i] = 0;
+        for (int i = 16; i < 32; i++) s.instruments[0].wave.samples[i] = 15;
+        composer_init(&c, &s);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_INSTRUMENT);
+        CHECK(composer_page(&c) == PG_INSTRUMENT);
+        c.wave_cursor = 0;
+        render(&c, &ga);
+        grid_chars(&ga, ca);
+        c.wave_cursor = 16;
+        render(&c, &gb);
+        grid_chars(&gb, cb);
+        CHECK(strcmp(ca, cb) != 0); /* samples 0-15 and 16-31 differ */
+        bax_song_free(&s);
+    }
+}
+
+/* Feature 014: PAGE pages the instrument list and the wave editor's window. */
+static void test_page_knob(void) {
+    /* Ten instruments: one click jumps 8; both ends clamp. */
+    {
+        char src[1600];
+        size_t n = 0;
+        bax_song_t s;
+        composer_t c;
+        n += (size_t)snprintf(src + n, sizeof(src) - n, "chip gameboy\nbpm 120\n");
+        for (int i = 0; i < 10; i++) {
+            n += (size_t)snprintf(src + n, sizeof(src) - n,
+                                  "inst i%d type=pulse1 duty=50\n", i);
+        }
+        snprintf(src + n, sizeof(src) - n, "pat p1 = C4 . . .\nseq s1 = p1\n"
+                                           "channel 1 => inst i0 seq s1\n");
+        CHECK(parse_text(src, &s));
+        CHECK(s.instrument_count == 10);
+        composer_init(&c, &s);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_INSTRUMENT);
+        CHECK(composer_page(&c) == PG_INSTRUMENT);
+        CHECK(c.inst == 0);
+        turn(&c, ENC_PAGE, 1);
+        CHECK(c.inst == 8);
+        turn(&c, ENC_PAGE, 1); /* 16 -> clamped to the last instrument */
+        CHECK(c.inst == 9);
+        turn(&c, ENC_PAGE, -1);
+        CHECK(c.inst == 1);
+        /* The header shows the PAGE block, so a jump of 8 is visible (015). */
+        {
+            static grid_t g;
+            c.inst = 8;
+            render(&c, &g);
+            CHECK(row_has(&g, 1, "9/10 P2/2"));
+        }
+        bax_song_free(&s);
+    }
+
+    /* A short list clamps too, and PAGE is not "unused" there. */
+    {
+        bax_song_t d;
+        bax_song_init(&d);
+        CHECK_ST(edit_new_song(&d), EDIT_OK);
+        composer_t c;
+        composer_init(&c, &d);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_INSTRUMENT);
+        c.now = g_now;
+        turn(&c, ENC_PAGE, 1);
+        CHECK(c.inst == (int)d.instrument_count - 1);
+        CHECK(!toast_is(&c, "PAGE: UNUSED HERE"));
+        turn(&c, ENC_PAGE, -1);
+        CHECK(c.inst == 0);
+        bax_song_free(&d);
+    }
+
+    /* Wave editor: a page is the drawn 16-sample window. */
+    {
+        bax_song_t w;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst wav type=wave volume=75 "
+                         "wave=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,"
+                         "15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0]\n"
+                         "pat p1 = C4 . . .\nseq s1 = p1\n"
+                         "channel 1 => inst wav seq s1\n", &w));
+        composer_t c;
+        composer_init(&c, &w);
+        g_now += 100;
+        press(&c, BTN_ENV);
+        CHECK(composer_page(&c) == PG_ENV);
+        CHECK(c.wave_cursor == 0 && c.wave_scroll == 0);
+        turn(&c, ENC_PAGE, 1);
+        CHECK(c.wave_cursor == 16 && c.wave_scroll == 0); /* 32 samples, all drawn */
+        turn(&c, ENC_PAGE, 1); /* clamped at the last sample */
+        CHECK(c.wave_cursor == 31 && c.wave_scroll == 0);
+        turn(&c, ENC_PAGE, -1);
+        CHECK(c.wave_cursor == 15 && c.wave_scroll == 0);
+        turn(&c, ENC_PAGE, -1);
+        CHECK(c.wave_cursor == 0 && c.wave_scroll == 0);
+
+        /* Wave Instrument page: K1 edits the sample under the cursor,
+           EDIT+CURSOR moves that cursor, K2 is the wave volume, K3 opens the
+           preset picker and K4 is length; bare CURSOR/PAGE stay the list. */
+        nav_goto(&c.nav, SCREEN_INSTRUMENT);
+        CHECK(composer_page(&c) == PG_INSTRUMENT);
+        CHECK(edit_wave_preset_match(&w, 0) == -1); /* hand-drawn test wave */
+        CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 0, ctx_for(BAX_VOICE_WAVE, 0)), "SAMPLE") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 1, ctx_for(BAX_VOICE_WAVE, 0)), "WAVE VOL") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 2, ctx_for(BAX_VOICE_WAVE, 0)), "PRESET") == 0);
+        CHECK(strcmp(ctl_knob_label(PG_INSTRUMENT, 3, ctx_for(BAX_VOICE_WAVE, 0)), "UNUSED HERE") == 0);
+        {
+            int inst_before = c.inst;
+            int sample0 = edit_inst_get(&w, 0, IP_WAVE_SAMPLE, 0);
+            c.wave_cursor = 0;
+            turn(&c, ENC_CURSOR, 1); /* past the last instrument: asks to add one */
+            CHECK(composer_modal(&c) == COMPOSER_MODAL_NEW_INSTRUMENT);
+            press(&c, BTN_HOME);
+            CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+            CHECK(c.inst == inst_before);
+            turn(&c, ENC_PAGE, 1); /* PAGE stays 8 instruments */
+            CHECK(c.inst == inst_before);
+            turn(&c, ENC_K1, 1); /* K1 = sample under the cursor */
+            CHECK(edit_inst_get(&w, 0, IP_WAVE_SAMPLE, 0) == sample0 + 1);
+            composer_button(&c, BTN_EDIT, 1, g_now);
+            turn(&c, ENC_CURSOR, 1); /* EDIT+CURSOR moves the sample cursor */
+            composer_button(&c, BTN_EDIT, 0, g_now);
+            CHECK(c.wave_cursor == 1);
+            turn(&c, ENC_K1, 1);
+            CHECK(edit_inst_get(&w, 0, IP_WAVE_SAMPLE, 1) == 2);
+            turn(&c, ENC_K2, -1); /* K2 = wave volume (75 -> 50) */
+            CHECK(w.instruments[0].wave_volume == 50);
+            turn(&c, ENC_K3, 1); /* K3 opens PICK WAVE */
+            CHECK(composer_modal(&c) == COMPOSER_MODAL_PICK_WAVE);
+            turn(&c, ENC_CURSOR, 5); /* caret 0 (custom) -> TRIANGLE (bank 5) */
+            press(&c, BTN_SELECT);   /* choose -> replace confirmation */
+            CHECK(composer_modal(&c) == COMPOSER_MODAL_CONFIRM_WAVE);
+            press(&c, BTN_SELECT);   /* replace */
+            CHECK(edit_wave_preset_match(&w, 0) == 5);
+            CHECK(w.instruments[0].wave.count == 32);
+            CHECK(w.instruments[0].wave.samples[7] == (int)edit_wave_preset_sample(5, 7));
+            /* Choosing the same preset again asks nothing. */
+            turn(&c, ENC_K3, 1);
+            CHECK(composer_modal(&c) == COMPOSER_MODAL_PICK_WAVE);
+            press(&c, BTN_SELECT);
+            CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+            /* Cancel keeps the current wave. */
+            turn(&c, ENC_K3, 1);
+            turn(&c, ENC_CURSOR, 1); /* PULSE 25 */
+            press(&c, BTN_HOME);
+            CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+            CHECK(edit_wave_preset_match(&w, 0) == 5);
+            {
+                static grid_t g;
+                render(&c, &g);
+                CHECK(row_has(&g, 9, "WAVE 32")); /* preview: no sample-block header */
+                CHECK(!row_has(&g, 9, "("));      /* ... and no cursor block */
+            }
+        }
+        bax_song_free(&w);
+    }
+
+    /* A wave voice is not special on the Instrument page: CURSOR/PAGE select
+       instruments, so the movement encoders never switch jobs (feature 016). */
+    {
+        bax_song_t m;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst w type=wave volume=50 wave=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]\n"
+                         "inst p type=pulse1 duty=50\n"
+                         "inst n type=noise gb:width=15\n"
+                         "pat p1 = C4 . . .\nseq s1 = p1\n"
+                         "channel 1 => inst w seq s1\n", &m));
+        composer_t c;
+        composer_init(&c, &m);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_INSTRUMENT);
+        CHECK(c.inst == 0);
+        turn(&c, ENC_CURSOR, 1);
+        CHECK(c.inst == 1);
+        turn(&c, ENC_CURSOR, -1);
+        CHECK(c.inst == 0);
+        turn(&c, ENC_PAGE, 1); /* 8 clamps to the last of 3 */
+        CHECK(c.inst == 2);
+        bax_song_free(&m);
+    }
+
+    /* A 16-sample wave walks to its own last sample, not to 31 (feature 015). */
+    {
+        bax_song_t q;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst short type=wave volume=75 "
+                         "wave=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]\n"
+                         "pat p1 = C4 . . .\nseq s1 = p1\n"
+                         "channel 1 => inst short seq s1\n", &q));
+        CHECK(q.instrument_count == 1 && q.instruments[0].wave.count == 16);
+        CHECK(edit_wave_preset_match(&q, 0) == -1); /* a 16-sample ramp is custom */
+        composer_t c;
+        composer_init(&c, &q);
+        g_now += 100;
+        press(&c, BTN_ENV);
+        CHECK(composer_page(&c) == PG_ENV);
+        turn(&c, ENC_PAGE, 1);
+        CHECK(c.wave_cursor == 15);
+        turn(&c, ENC_PAGE, 1); /* clamped at the last sample */
+        CHECK(c.wave_cursor == 15);
+        turn(&c, ENC_PAGE, -1);
+        CHECK(c.wave_cursor == 0);
+        bax_song_free(&q);
+    }
+
+    /* Pulse 1 sweep lives on the ENV page: SEL toggles ENVELOPE <-> SWEEP. */
+    {
+        bax_song_t sw;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "inst harm type=pulse2 duty=25\n"
+                         "pat p1 = C4 . . .\nseq s1 = p1\n"
+                         "channel 1 => inst lead seq s1\n", &sw));
+        composer_t c;
+        composer_init(&c, &sw);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_INSTRUMENT);
+        press(&c, BTN_ENV);
+        CHECK(composer_page(&c) == PG_ENV && c.env_sweep == 0);
+        press(&c, BTN_SELECT); /* SWEEP view */
+        CHECK(composer_page(&c) == PG_ENV && c.env_sweep == 1);
+        turn(&c, ENC_K1, 2); /* time 2 */
+        turn(&c, ENC_K2, 2); /* OFF -> UP -> DOWN */
+        turn(&c, ENC_K3, 3); /* shift 3 */
+        CHECK(edit_inst_get(&sw, 0, IP_SWEEP_PRESENT, 0) == 1);
+        CHECK(edit_inst_get(&sw, 0, IP_SWEEP_TIME, 0) == 2);
+        CHECK(edit_inst_get(&sw, 0, IP_SWEEP_DIR, 0) == (int)BAX_SWEEP_DIR_DOWN);
+        CHECK(edit_inst_get(&sw, 0, IP_SWEEP_SHIFT, 0) == 3);
+        CHECK(song_contains(&sw, "sweep={\"time\":2,\"direction\":\"down\",\"shift\":3}"));
+        {
+            char sv[16];
+            screens_knob_value(&c, 1, sv, sizeof(sv));
+            CHECK(strcmp(sv, "DOWN") == 0);
+            screens_knob_value(&c, 0, sv, sizeof(sv));
+            CHECK(strcmp(sv, "2") == 0);
+        }
+        press(&c, BTN_SELECT); /* back to the envelope view */
+        CHECK(c.env_sweep == 0);
+        press(&c, BTN_HOME); /* Instrument */
+        CHECK(composer_page(&c) == SCREEN_INSTRUMENT);
+        turn(&c, ENC_CURSOR, 1); /* pulse 2 */
+        CHECK(c.inst == 1);
+        press(&c, BTN_ENV);
+        CHECK(composer_page(&c) == PG_ENV && c.env_sweep == 0);
+        press(&c, BTN_SELECT); /* DONE (BACK) on pulse 2 */
+        CHECK(composer_page(&c) == SCREEN_INSTRUMENT);
+        c.now = g_now;
+        turn(&c, ENC_K4, 1); /* K4 is unused on Pulse 2 */
+        CHECK(toast_is(&c, "K4: UNUSED HERE"));
+        bax_song_free(&sw);
+    }
+
+    /* New instrument: CURSOR past the last (or EDIT+SELECT) asks first. */
+    {
+        bax_song_t ni;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "pat p1 = C4 . . .\nseq s1 = p1\n"
+                         "channel 1 => inst lead seq s1\n", &ni));
+        composer_t c;
+        composer_init(&c, &ni);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_INSTRUMENT);
+        CHECK(ni.instrument_count == 1);
+        turn(&c, ENC_CURSOR, 1);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NEW_INSTRUMENT);
+        press(&c, BTN_HOME);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE && ni.instrument_count == 1);
+        turn(&c, ENC_CURSOR, 1);
+        press(&c, BTN_SELECT);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+        CHECK(ni.instrument_count == 2 && c.inst == 1);
+        CHECK(ni.instruments[1].type == BAX_VOICE_PULSE1);
+        CHECK(ni.instruments[1].duty_x1000 == 50000);
+        CHECK(strcmp(ni.instruments[1].name, "INST1") == 0);
+        composer_button(&c, BTN_EDIT, 1, g_now);
+        press(&c, BTN_SELECT); /* EDIT+SELECT opens the prompt */
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NEW_INSTRUMENT);
+        press(&c, BTN_SELECT); /* confirm */
+        composer_button(&c, BTN_EDIT, 0, g_now);
+        CHECK(ni.instrument_count == 3 && c.inst == 2);
+        CHECK(strcmp(ni.instruments[2].name, "INST2") == 0);
+        CHECK(composer_page(&c) == PG_INSTRUMENT);
+        turn(&c, ENC_PAGE, 1); /* PAGE clamps, never asks */
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+
+        /* The NEW INSTRUMENT card lets the picker choose a voice type. */
+        composer_button(&c, BTN_EDIT, 1, g_now);
+        press(&c, BTN_SELECT); /* EDIT+SELECT opens the picker */
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NEW_INSTRUMENT);
+        turn(&c, ENC_K2, 2); /* CURSOR/K1/K2/PAGE all pick: WAVE is index 2 */
+        press(&c, BTN_SELECT); /* create a WAVE instrument */
+        composer_button(&c, BTN_EDIT, 0, g_now);
+        CHECK(ni.instrument_count == 4 && c.inst == 3);
+        CHECK(ni.instruments[3].type == BAX_VOICE_WAVE && ni.instruments[3].wave.count == 32);
+        CHECK(strcmp(ni.instruments[3].name, "INST3") == 0);
+
+        /* EDIT+K4 deletes a referenced-free instrument after a confirm. */
+        composer_button(&c, BTN_EDIT, 1, g_now);
+        turn(&c, ENC_K4, 1);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_DELETE_INSTRUMENT);
+        press(&c, BTN_SELECT);
+        composer_button(&c, BTN_EDIT, 0, g_now);
+        CHECK(ni.instrument_count == 3);
+        bax_song_free(&ni);
+    }
+
+    /* Sequence: PAGE goes down the lanes (was the same axis as CURSOR), and K4
+       has no job there any more (feature 015). */
+    {
+        bax_song_t q;
+        composer_t c;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "pat p1 = C4 . . .\npat p2 = D4 . . .\n"
+                         "seq s1 = p1 p2\n"
+                         "channel 1 => inst lead seq s1\n", &q));
+        composer_init(&c, &q);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_SEQUENCE);
+        CHECK(composer_page(&c) == PG_SEQUENCE);
+        CHECK(c.channel == 0);
+        turn(&c, ENC_PAGE, 1);
+        CHECK(c.channel == 1);
+        turn(&c, ENC_PAGE, -1);
+        CHECK(c.channel == 0);
+        c.now = g_now;
+        turn(&c, ENC_K4, 1);
+        CHECK(toast_is(&c, "K4: UNUSED HERE"));
+        CHECK(c.channel == 0);
+        bax_song_free(&q);
+    }
+
+    /* Song builder: K4 switches the form (no more Steps/bar here). */
+    {
+        bax_song_t f;
+        composer_t c;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "pat a = C4 . . .\npat b = E4 . . .\n"
+                         "section s1 use a . . .\nsection s2 use b . . .\n"
+                         "form f1 = s1\nform f2 = s2\n"
+                         "channel auto form f1 inst=lead|lead|lead|lead\n", &f));
+        CHECK(f.form_count == 2);
+        composer_init(&c, &f);
+        g_now += 100;
+        CHECK(composer_page(&c) == PG_SONG);
+        CHECK(c.form_cursor == 0);
+        turn(&c, ENC_K4, 1);
+        CHECK(c.form_cursor == 1);
+        CHECK(strcmp(f.forms[c.form_cursor].name, "f2") == 0);
+        turn(&c, ENC_K4, 1); /* clamped at the last form */
+        CHECK(c.form_cursor == 1);
+        turn(&c, ENC_K4, -1);
+        CHECK(c.form_cursor == 0);
+        bax_song_free(&f);
+    }
+
+    /* A 16-sample wave is drawn as 16; on the ENV editor PAGE stops at 15. */
+    {
+        bax_song_t w16;
+        composer_t c;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst w16 type=wave volume=50 "
+                         "wave=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]\n"
+                         "pat p1 = C4 . . .\nseq s1 = p1\n"
+                         "channel 1 => inst w16 seq s1\n", &w16));
+        composer_init(&c, &w16);
+        g_now += 100;
+        press(&c, BTN_ENV);
+        CHECK(composer_page(&c) == PG_ENV);
+        turn(&c, ENC_PAGE, 1);
+        CHECK(c.wave_cursor == 15); /* 16 samples: clamped */
+        bax_song_free(&w16);
+    }
+
+    /* Mix K1 changes a wave channel's level (it IS the wave volume). */
+    {
+        bax_song_t m;
+        composer_t c;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst bass type=wave volume=50 "
+                         "wave=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,"
+                         "15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0]\n"
+                         "pat p1 = C4 . . .\nseq s1 = p1\n"
+                         "channel 1 => inst bass seq s1\n", &m));
+        composer_init(&c, &m);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_MIX);
+        CHECK(composer_page(&c) == PG_MIX);
+        {
+            int before = (int)m.instruments[0].wave_volume;
+            turn(&c, ENC_K1, 1);
+            CHECK((int)m.instruments[0].wave_volume != before);
+            turn(&c, ENC_K1, -1);
+            CHECK((int)m.instruments[0].wave_volume == before);
+        }
+        bax_song_free(&m);
+    }
+
+    /* EDIT + the section knob renames the section and every form reference. */
+    {
+        bax_song_t r;
+        composer_t c;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "pat a = C4 . . .\npat b = E4 . . .\n"
+                         "section one use a . . .\nsection two use b . . .\n"
+                         "form f1 = one two\n"
+                         "channel auto form f1 inst=lead|lead|lead|lead\n", &r));
+        composer_init(&c, &r);
+        g_now += 100;
+        CHECK(composer_page(&c) == PG_SONG && c.sec_cursor == 0);
+        composer_button(&c, BTN_EDIT, 1, g_now);
+        turn(&c, ENC_CURSOR, 1); /* EDIT + CURSOR: rename the section */
+        composer_button(&c, BTN_EDIT, 0, g_now);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_RENAME && c.rename_section == 1);
+        snprintf(c.modal_name, sizeof(c.modal_name), "intro");
+        press(&c, BTN_SELECT);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+        CHECK(strcmp(r.sections[0].name, "intro") == 0);
+        CHECK(strcmp(r.forms[0].section_names[0], "intro") == 0);
+        CHECK(strcmp(r.forms[0].section_names[1], "two") == 0);
+        /* A taken name is refused and the dialog stays open. */
+        composer_button(&c, BTN_EDIT, 1, g_now);
+        turn(&c, ENC_CURSOR, 1);
+        composer_button(&c, BTN_EDIT, 0, g_now);
+        snprintf(c.modal_name, sizeof(c.modal_name), "two");
+        press(&c, BTN_SELECT);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_RENAME);
+        CHECK(toast_is(&c, "NAME ALREADY IN USE"));
+        bax_song_free(&r);
+    }
+
+    /* A pulse envelope page has no wave to page: named reason, no movement. */
+    {
+        bax_song_t p;
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst pul type=pulse1 duty=50\n"
+                         "pat p1 = C4 . . .\nseq s1 = p1\n"
+                         "channel 1 => inst pul seq s1\n", &p));
+        composer_t c;
+        composer_init(&c, &p);
+        g_now += 100;
+        press(&c, BTN_ENV);
+        CHECK(composer_page(&c) == PG_ENV);
+        c.now = g_now;
+        turn(&c, ENC_PAGE, 1);
+        CHECK(toast_is(&c, "PAGE: UNUSED HERE"));
+        CHECK(c.wave_cursor == 0 && c.wave_scroll == 0);
+        bax_song_free(&p);
+    }
+}
+
 static page_t page_of_int(int p) {
     return (page_t)p;
 }
@@ -1922,13 +2762,15 @@ static void test_screens(void) {
             CHECK(composer_page(&c) == (page_t)p);
             render(&c, &g);
             const char *title = nav_page_name((page_t)p);
+            if (p == PG_ENV && composer_voice(&c) == BAX_VOICE_WAVE) title = "WAVE";
+            else if (p == PG_ENV && composer_voice(&c) == BAX_VOICE_PULSE1 && c.env_sweep) title = "SWEEP";
             CHECK(row_starts(&g, 0, title));
             CHECK(g.cell[0][0].attr == GRID_ATTR(GC_WHITE, GC_BLUE));
             for (int k = 0; k < 4; k++) {
                 char want[GRID_COLS + 1], got[GRID_COLS + 1];
                 snprintf(want, sizeof(want), "K%d ", k + 1);
                 CHECK(row_starts(&g, SCREEN_KNOB_FIRST_ROW + k, want));
-                const char *label = ctl_knob_label((page_t)p, k, composer_voice(&c));
+                const char *label = ctl_knob_label((page_t)p, k, ctx_for(composer_voice(&c), 0));
                 row_text(&g, SCREEN_KNOB_FIRST_ROW + k, got);
                 CHECK(strncmp(got + 3, label, strlen(label) < 11 ? strlen(label) : 11) == 0);
                 char val[24];
@@ -1949,8 +2791,10 @@ static void test_screens(void) {
     nav_goto(&c.nav, SCREEN_INSTRUMENT);
     screens_knob_value(&c, 0, v, sizeof(v));
     CHECK(strcmp(v, "50%") == 0);
+    screens_knob_value(&c, 1, v, sizeof(v));
+    CHECK(strcmp(v, "12") == 0); /* LEVEL = envelope start */
     screens_knob_value(&c, 2, v, sizeof(v));
-    CHECK(strcmp(v, "lead") == 0);
+    CHECK(strcmp(v, "1") == 0); /* PERIOD */
     nav_goto(&c.nav, SCREEN_PATTERN);
     screens_knob_value(&c, 0, v, sizeof(v));
     CHECK(strcmp(v, ".") == 0);
@@ -1992,13 +2836,16 @@ static void test_screens(void) {
     c.inst = 0;
     nav_goto(&c.nav, SCREEN_INSTRUMENT);
     render(&c, &g);
-    CHECK(row_has(&g, 9, "ENVELOPE"));
+    CHECK(row_has(&g, 9, "ENVELOPE")); /* the Instrument page previews the envelope */
     CHECK(g.cell[11][0].ch >= GCH_BAR1 && g.cell[11][0].ch <= GCH_BAR8);
     c.inst = 2;
     render(&c, &g);
     CHECK(row_has(&g, 9, "WAVE"));
     CHECK(row_has(&g, 1, "WAVE"));
     c.inst = 0;
+    nav_open(&c.nav, PG_ENV);
+    render(&c, &g);
+    CHECK(row_has(&g, 9, "ENVELOPE")); /* the ENV page keeps the ramp */
 
     /* Song screen: lanes, mute marker, playhead. */
     nav_goto(&c.nav, SCREEN_SONG);
@@ -2074,9 +2921,9 @@ static void test_screens(void) {
                     if (strcmp(row, ctl_control_name(ctl)) != 0) continue;
                     found[line]++;
                     /* The job follows on the next one or two rows and nothing is cut. */
-                    const char *label = ctl_job(page_of_int(p), ctl).label;
+                    const char *label = ctl_job(page_of_int(p), ctl, ctx_for(composer_voice(&c), 0)).label;
                     if (ctl.kind == CTL_ENCODER && ctl.index <= ENC_K4) {
-                        label = ctl_knob_label(page_of_int(p), ctl.index, composer_voice(&c));
+                        label = ctl_knob_label(page_of_int(p), ctl.index, ctx_for(composer_voice(&c), 0));
                     }
                     char want[64], got1[GRID_COLS + 1], got2[GRID_COLS + 1];
                     row_text(&g, r + 1, got1);
@@ -2400,8 +3247,9 @@ static int print_matrix(void) {
     printf("**Hardware status:** all 14 raw ids are identified (T034, verified on a real FM-1).\n");
     printf("The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the device.\n\n");
     printf("**EDIT combos** (they change what a knob does, so they are not in the knob table):\n");
-    printf("Pattern `EDIT+K3` = rename the pattern, `EDIT+K4` = the note's own instrument switch;\n");
-    printf("Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = move tile.\n\n");
+    printf("Song builder `EDIT+K1` = change/append the tile's pattern; Pattern `EDIT+K3` = rename the\n");
+    printf("pattern, `EDIT+K4` = the note's own instrument switch; Mix `EDIT+SELECT` = solo,\n");
+    printf("Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = move tile.\n\n");
     printf("## Raw button ids\n\n| raw id | button |\n|---|---|\n");
     for (int i = 0; i < CTL_RAW_BUTTONS; i++) {
         ctl_button_t b = ctl_button_from_raw(i);
@@ -2413,16 +3261,41 @@ static int print_matrix(void) {
         printf("| %d | %s |\n", e, ctl_control_name(k));
     }
     for (int p = 0; p < PG_COUNT; p++) {
-        printf("\n## %s\n\n| control | job |\n|---|---|\n", nav_page_name((page_t)p));
-        for (int l = 0; l < CTL_HELP_LINES; l++) {
-            ctl_control_t k = ctl_help_control(l);
-            ctl_job_t j = ctl_job((page_t)p, k);
-            printf("| %s | %s%s |\n", ctl_control_name(k), j.label, j.unused ? " (unused here)" : "");
+        static const int instr_voice[4] = { BAX_VOICE_PULSE1, BAX_VOICE_PULSE2,
+                                            BAX_VOICE_NOISE, BAX_VOICE_WAVE };
+        static const char *const instr_suffix[4] = {
+            " (pulse 1 voice)", " (pulse 2 voice)", " (noise voice)", " (wave voice)"
+        };
+        static const char *const env_suffix[4] = {
+            " (pulse 1 envelope)", " (pulse 1 sweep)", " (pulse 2/noise envelope)", " (wave voice)"
+        };
+        int variants = (p == PG_INSTRUMENT || p == PG_ENV) ? 4 : ((p == PG_SONG) ? 2 : 1);
+        for (int shape = 0; shape < variants; shape++) {
+            int structured = (p == PG_SONG) && shape == 1;
+            int voice = 0, sweep = 0;
+            const char *suffix = "";
+            if (p == PG_SONG) {
+                suffix = structured ? " (structured song)" : " (classic song)";
+            } else if (p == PG_INSTRUMENT) {
+                voice = instr_voice[shape];
+                suffix = instr_suffix[shape];
+            } else if (p == PG_ENV) {
+                if (shape < 2) { voice = BAX_VOICE_PULSE1; sweep = shape; }
+                else if (shape == 2) voice = BAX_VOICE_PULSE2;
+                else voice = BAX_VOICE_WAVE;
+                suffix = env_suffix[shape];
+            }
+            ctl_ctx_t ctx = { voice, structured, sweep };
+            printf("\n## %s%s\n\n| control | job |\n|---|---|\n", nav_page_name((page_t)p), suffix);
+            for (int l = 0; l < CTL_HELP_LINES; l++) {
+                ctl_control_t k = ctl_help_control(l);
+                ctl_job_t j = ctl_job((page_t)p, k, &ctx);
+                printf("| %s | %s%s |\n", ctl_control_name(k), j.label, j.unused ? " (unused here)" : "");
+            }
+            printf("\nK1-K4 labels: ");
+            for (int k = 0; k < 4; k++) printf("%s%s", k ? ", " : "", ctl_knob_label((page_t)p, k, &ctx));
+            printf("%s\n", suffix);
         }
-        printf("\nK1-K4 labels: ");
-        int voice = (p == PG_INSTRUMENT || p == PG_ENV) ? BAX_VOICE_PULSE1 : 0;
-        for (int k = 0; k < 4; k++) printf("%s%s", k ? ", " : "", ctl_knob_label((page_t)p, k, voice));
-        printf(p == PG_INSTRUMENT || p == PG_ENV ? " (pulse voice)\n" : "\n");
     }
     return 0;
 }
@@ -2452,6 +3325,9 @@ int main(int argc, char **argv) {
     test_grid();
     test_glyphs();
     test_screens();
+    test_song_shape_labels();
+    test_page_knob();
+    test_review_fixes();
     test_compile();
     test_oom();
 

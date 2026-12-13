@@ -9,8 +9,9 @@ on every page.
 The spec's PRESETS, ALGORITHM and SCL labels do not exist as buttons on the device.
 
 **EDIT combos** (they change what a knob does, so they are not in the knob table):
-Pattern `EDIT+K3` = rename the pattern, `EDIT+K4` = the note's own instrument switch;
-Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = move tile.
+Song builder `EDIT+K1` = change/append the tile's pattern; Pattern `EDIT+K3` = rename the
+pattern, `EDIT+K4` = the note's own instrument switch; Mix `EDIT+SELECT` = solo,
+Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = move tile.
 
 ## Raw button ids
 
@@ -43,7 +44,7 @@ Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = 
 | 5 | PAGE |
 | 6 | FINE |
 
-## SONG
+## SONG (classic song)
 
 | control | job |
 |---|---|
@@ -57,7 +58,7 @@ Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = 
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
-| EDIT | PATTERN / APPEND (+K3) |
+| EDIT | UNUSED HERE (unused here) |
 | PLAY | PLAY / STOP |
 | REC | REC (NOT YET: 007) |
 | SAVE | SAVE (NOT YET: 006) |
@@ -71,7 +72,37 @@ Mix `EDIT+SELECT` = solo, Sequence `EDIT+SELECT` = remove tile, `EDIT+CURSOR` = 
 | KEYS | AUDITION |
 | MASTER | OUTPUT LEVEL |
 
-K1-K4 labels: TEMPO, STEPS/BAR, CHANNEL, INSTRUMENT
+K1-K4 labels: TEMPO, STEPS/BAR, CHANNEL, INSTRUMENT (classic song)
+
+## SONG (structured song)
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | OPEN PATTERN / ADD (+) |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | PATTERN (+K1) / RENAME (+CURSOR) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | PATTERN |
+| K2 | INSTRUMENT |
+| K3 | TEMPO |
+| K4 | FORM |
+| CURSOR | SECTION |
+| PAGE | ROLE |
+| FINE | FINE / COARSE STEP |
+| KEYS | AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: PATTERN, INSTRUMENT, TEMPO, FORM (structured song)
 
 ## SEQUENCE
 
@@ -94,14 +125,14 @@ K1-K4 labels: TEMPO, STEPS/BAR, CHANNEL, INSTRUMENT
 | K1 | PATTERN |
 | K2 | OCTAVE |
 | K3 | BIND SEQ |
-| K4 | CHANNEL |
+| K4 | UNUSED HERE (unused here) |
 | CURSOR | TILE (EDIT: MOVE) |
-| PAGE | PAGE OF 8 TILES |
+| PAGE | CHANNEL |
 | FINE | FINE / COARSE STEP |
 | KEYS | AUDITION |
 | MASTER | OUTPUT LEVEL |
 
-K1-K4 labels: PATTERN, OCTAVE, BIND SEQ, CHANNEL
+K1-K4 labels: PATTERN, OCTAVE, BIND SEQ, UNUSED HERE
 
 ## PATTERN
 
@@ -133,7 +164,7 @@ K1-K4 labels: PATTERN, OCTAVE, BIND SEQ, CHANNEL
 
 K1-K4 labels: NOTE, LENGTH, PATTERN, EFFECT
 
-## INSTRUMENT
+## INSTRUMENT (pulse 1 voice)
 
 | control | job |
 |---|---|
@@ -147,21 +178,111 @@ K1-K4 labels: NOTE, LENGTH, PATTERN, EFFECT
 | GLO | SONG SETTINGS PAGE |
 | OCT- | OCTAVE DOWN |
 | OCT+ | OCTAVE UP |
-| EDIT | UNUSED HERE (unused here) |
+| EDIT | NEW (+SEL) RENAME (+K3) DELETE (+K4) |
 | PLAY | PLAY / STOP |
 | REC | REC (NOT YET: 007) |
 | SAVE | SAVE (NOT YET: 006) |
 | K1 | DUTY |
-| K2 | VOLUME |
-| K3 | INSTRUMENT |
-| K4 | LENGTH |
+| K2 | LEVEL |
+| K3 | PERIOD |
+| K4 | UNUSED HERE (unused here) |
 | CURSOR | INSTRUMENT |
-| PAGE | UNUSED HERE (unused here) |
+| PAGE | PAGE OF 8 INSTRUMENTS |
 | FINE | FINE / COARSE STEP |
 | KEYS | AUDITION |
 | MASTER | OUTPUT LEVEL |
 
-K1-K4 labels: DUTY, VOLUME, INSTRUMENT, LENGTH (pulse voice)
+K1-K4 labels: DUTY, LEVEL, PERIOD, UNUSED HERE (pulse 1 voice)
+
+## INSTRUMENT (pulse 2 voice)
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | USE FOR CHANNEL |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | NEW (+SEL) RENAME (+K3) DELETE (+K4) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | DUTY |
+| K2 | LEVEL |
+| K3 | PERIOD |
+| K4 | UNUSED HERE (unused here) |
+| CURSOR | INSTRUMENT |
+| PAGE | PAGE OF 8 INSTRUMENTS |
+| FINE | FINE / COARSE STEP |
+| KEYS | AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: DUTY, LEVEL, PERIOD, UNUSED HERE (pulse 2 voice)
+
+## INSTRUMENT (noise voice)
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | USE FOR CHANNEL |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | NEW (+SEL) RENAME (+K3) DELETE (+K4) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | WIDTH |
+| K2 | LEVEL |
+| K3 | PERIOD |
+| K4 | LENGTH |
+| CURSOR | INSTRUMENT |
+| PAGE | PAGE OF 8 INSTRUMENTS |
+| FINE | FINE / COARSE STEP |
+| KEYS | AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: WIDTH, LEVEL, PERIOD, LENGTH (noise voice)
+
+## INSTRUMENT (wave voice)
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | USE FOR CHANNEL |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | NEW (+SEL) RENAME (+K3) DELETE (+K4) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | SAMPLE |
+| K2 | WAVE VOL |
+| K3 | PRESET |
+| K4 | UNUSED HERE (unused here) |
+| CURSOR | INSTRUMENT |
+| PAGE | PAGE OF 8 INSTRUMENTS |
+| FINE | FINE / COARSE STEP |
+| KEYS | AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: SAMPLE, WAVE VOL, PRESET, UNUSED HERE (wave voice)
 
 ## MIX
 
@@ -193,13 +314,13 @@ K1-K4 labels: DUTY, VOLUME, INSTRUMENT, LENGTH (pulse voice)
 
 K1-K4 labels: LEVEL, MUTE, SOLO, CHANNEL
 
-## ENVELOPE
+## ENVELOPE (pulse 1 envelope)
 
 | control | job |
 |---|---|
 | SEQ | NEXT SCREEN |
 | HOME | BACK (HOLD: HELP) |
-| SELECT | NEXT WAVE PRESET (WAVE) |
+| SELECT | SWEEP |
 | ENV | ENVELOPE PAGE |
 | LFO | VIBRATO PAGE |
 | FX | EFFECT PICKER |
@@ -214,14 +335,104 @@ K1-K4 labels: LEVEL, MUTE, SOLO, CHANNEL
 | K1 | LEVEL |
 | K2 | DIRECTION |
 | K3 | PERIOD |
-| K4 | UNUSED HERE |
-| CURSOR | WAVE SAMPLE (WAVE) |
+| K4 | UNUSED HERE (unused here) |
+| CURSOR | UNUSED HERE (unused here) |
 | PAGE | UNUSED HERE (unused here) |
 | FINE | FINE / COARSE STEP |
 | KEYS | AUDITION |
 | MASTER | OUTPUT LEVEL |
 
-K1-K4 labels: LEVEL, DIRECTION, PERIOD, UNUSED HERE (pulse voice)
+K1-K4 labels: LEVEL, DIRECTION, PERIOD, UNUSED HERE (pulse 1 envelope)
+
+## ENVELOPE (pulse 1 sweep)
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | ENVELOPE |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | UNUSED HERE (unused here) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | TIME |
+| K2 | MODE |
+| K3 | SHIFT |
+| K4 | UNUSED HERE (unused here) |
+| CURSOR | UNUSED HERE (unused here) |
+| PAGE | UNUSED HERE (unused here) |
+| FINE | FINE / COARSE STEP |
+| KEYS | AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: TIME, MODE, SHIFT, UNUSED HERE (pulse 1 sweep)
+
+## ENVELOPE (pulse 2/noise envelope)
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | DONE (BACK) |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | UNUSED HERE (unused here) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | LEVEL |
+| K2 | DIRECTION |
+| K3 | PERIOD |
+| K4 | UNUSED HERE (unused here) |
+| CURSOR | UNUSED HERE (unused here) |
+| PAGE | UNUSED HERE (unused here) |
+| FINE | FINE / COARSE STEP |
+| KEYS | AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: LEVEL, DIRECTION, PERIOD, UNUSED HERE (pulse 2/noise envelope)
+
+## ENVELOPE (wave voice)
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | WAVE LIST |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | UNUSED HERE (unused here) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | SAMPLE |
+| K2 | WAVE VOL |
+| K3 | PRESET |
+| K4 | UNUSED HERE (unused here) |
+| CURSOR | WAVE SAMPLE |
+| PAGE | PAGE OF 16 SAMPLES |
+| FINE | FINE / COARSE STEP |
+| KEYS | AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: SAMPLE, WAVE VOL, PRESET, UNUSED HERE (wave voice)
 
 ## VIBRATO
 

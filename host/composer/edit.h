@@ -71,6 +71,8 @@ typedef enum {
     EDIT_NAME_SHAPE,     /* a name must be A-Z, 0-9 or _ and not start with a digit */
     EDIT_NAME_TAKEN,     /* another entity already uses that name */
     EDIT_SECTION_USED,   /* a form still lists the section, so it cannot be removed */
+    EDIT_INST_IN_USE,    /* the instrument is referenced, so it cannot be deleted */
+    EDIT_NAME_LONG,      /* the name cannot be written inside an `inst(...)` token */
     EDIT_STATUS_COUNT
 } edit_status_t;
 
@@ -133,6 +135,10 @@ typedef enum {
     IP_WAVE_VOL,    /* wave: 0 / 25 / 50 / 100 (list step) */
     IP_NOISE_WIDTH, /* noise: 7 / 15 */
     IP_WAVE_SAMPLE, /* wave: sample `arg` 0..31 */
+    IP_SWEEP_PRESENT, /* pulse 1: sweep on/off */
+    IP_SWEEP_TIME,  /* pulse 1: 0..7 */
+    IP_SWEEP_DIR,   /* pulse 1: 0 up, 1 down */
+    IP_SWEEP_SHIFT, /* pulse 1: 0..7 */
     IP_COUNT
 } edit_inst_param_t;
 
@@ -140,9 +146,49 @@ typedef enum {
 int edit_inst_get(const bax_song_t *song, size_t inst, edit_inst_param_t param, int arg);
 edit_status_t edit_inst_adjust(bax_song_t *song, size_t inst, edit_inst_param_t param, int arg, int delta);
 
+/* Set the whole Pulse 1 sweep in one step (the dialog applies it atomically).
+ * Other voices refuse with EDIT_WRONG_VOICE; time/shift are clamped to 0..7. */
+edit_status_t edit_inst_set_sweep(bax_song_t *song, size_t inst, int present,
+                                  int time, int direction, int shift);
+
+/* Add a default instrument of `type` (`INSTn`) and return its index. Pulse
+ * instruments get duty 50, noise width 15, wave the default triangle; pulse and
+ * noise get a constant 15 envelope so the new instrument sounds immediately. */
+edit_status_t edit_inst_new_type(bax_song_t *song, bax_voice_type_t type, size_t *idx_out);
+
+/* Add a default Pulse 1 instrument (kept for callers from feature 016). */
+edit_status_t edit_inst_new(bax_song_t *song, size_t *idx_out);
+
+/* Rename an instrument and every reference to it: channel defaults, sequence
+ * `:inst(...)` overrides, `channel auto ... inst=` lists and pattern hit /
+ * `inst <name>` tokens. Refuses a pattern whose raw RHS cannot be regenerated
+ * from its tokens (repeat/group), so a rename never simplifies a song. */
+edit_status_t edit_inst_rename(bax_song_t *song, size_t inst, const char *name);
+
+/* Number of references to the instrument (channel defaults, sequence
+ * overrides, auto-form inst lists, pattern hit / inst-switch tokens). */
+int edit_inst_in_use(const bax_song_t *song, size_t inst);
+
+/* Remove an unused instrument. Returns EDIT_INST_IN_USE when any reference
+ * exists; the model is unchanged in that case. */
+edit_status_t edit_inst_delete(bax_song_t *song, size_t inst);
+
 /* Wave drawing presets: 0 triangle, 1 saw, 2 square, 3 sine (16 samples, 0..15). */
-#define EDIT_WAVE_PRESETS 4
+#define EDIT_WAVE_PRESETS 11
+/* The bank index used to initialise a new song's wave (TRIANGLE). */
+#define EDIT_WAVE_DEFAULT 5
 extern const char *const edit_wave_preset_names[EDIT_WAVE_PRESETS];
+
+/* Index of the preset this instrument's wave equals, or -1 for a hand-drawn wave. */
+int edit_wave_preset_match(const bax_song_t *song, size_t inst);
+
+/* One sample (0..31) of a built-in wave preset (for the picker preview). */
+uint8_t edit_wave_preset_sample(int preset, int i);
+
+/* The four Game Boy duty settings, percent x 1000: 12.5 / 25 / 50 / 75 %.
+ * One source of truth for the edit step and the Instrument page's duty rail. */
+#define EDIT_DUTY_COUNT 4
+extern const int32_t edit_duty_values[EDIT_DUTY_COUNT];
 edit_status_t edit_inst_wave_preset(bax_song_t *song, size_t inst, int preset);
 
 /* ---- Effects (named effects only; inline `<vib:...>` expressions are never edited) ---- */
@@ -170,6 +216,12 @@ edit_status_t edit_arp_adjust(bax_song_t *song, size_t eff, int which, int delta
 edit_status_t edit_pattern_editable(const bax_song_t *song, size_t pat);
 
 edit_status_t edit_pattern_new(bax_song_t *song, size_t *idx_out);
+
+/* Drop the last pattern, for a caller that created it and then could not insert
+ * it. Only the tail is accepted: nothing can reference a pattern created in the
+ * same commit, so the counts stay consistent. */
+edit_status_t edit_pattern_discard(bax_song_t *song, size_t pat);
+
 edit_status_t edit_pattern_resize(bax_song_t *song, size_t pat, size_t steps);
 
 edit_status_t edit_pattern_set_note(bax_song_t *song, size_t pat, size_t step, int midi);
@@ -234,6 +286,8 @@ edit_status_t edit_song_make_sectional(bax_song_t *song);
 /* Section ops. Roles are fixed: 0=mel, 1=harm, 2=bass, 3=perc. */
 edit_status_t edit_section_new(bax_song_t *song, size_t *idx_out);
 edit_status_t edit_section_remove(bax_song_t *song, size_t sec);
+/* Rename a section and every form reference to it (all or nothing). */
+edit_status_t edit_section_rename(bax_song_t *song, size_t sec, const char *name);
 edit_status_t edit_section_insert_pattern(bax_song_t *song, size_t sec, int role, size_t pos, size_t pat);
 edit_status_t edit_section_remove_pattern(bax_song_t *song, size_t sec, int role, size_t pos);
 edit_status_t edit_section_set_pattern(bax_song_t *song, size_t sec, int role, size_t pos, size_t pat);

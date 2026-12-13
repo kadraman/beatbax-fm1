@@ -1,6 +1,6 @@
 # Spec status index
 
-Next available feature number: **013**
+Next available feature number: **017**
 
 ## In flight (`specs/features/`)
 
@@ -9,6 +9,7 @@ Next available feature number: **013**
 | 006 | [store-usb-transfer](features/006-store-usb-transfer/) | draft | firmware | [#6](https://github.com/kadraman/beatbax-fm1/issues/6) | Flash store + host USB transfer of `.bax` |
 | 007 | [live-play-record](features/007-live-play-record/) | draft | firmware | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) | Keys, USB MIDI, REC into patterns |
 | 011 | [model-record-slimming](features/011-model-record-slimming/) | draft | song-model | [#24](https://github.com/kadraman/beatbax-fm1/issues/24) | Slim the song-model name/raw buffers (pointerize/interning) without changing output |
+| 015 | [panel-fixes](features/015-panel-fixes/) | in-progress | ui | [#32](https://github.com/kadraman/beatbax-fm1/issues/32) | Canvas instrument/wave drawing, legible knob values, Song K4 = form, Sequence PAGE = lane |
 
 ## Complete (`specs/complete/`)
 
@@ -23,6 +24,9 @@ Next available feature number: **013**
 | 009 | [device-song-engine](complete/009-device-song-engine/) | complete | song-model | [#15](https://github.com/kadraman/beatbax-fm1/issues/15) | Run the shared song engine (parse, model, compile, write) on the FM-1; prerequisite for 005–007 |
 | 010 | [production-memory-budget](complete/010-production-memory-budget/) | complete | song-model | [#16](https://github.com/kadraman/beatbax-fm1/issues/16) | Choose/implement the production on-device song-memory budget (slim model and/or validate SRAM) |
 | 012 | [shared-visual-vocabulary](complete/012-shared-visual-vocabulary/) | complete | ui | [#26](https://github.com/kadraman/beatbax-fm1/issues/26) | Adopt BeatBax 117 shared vocabulary: Song → Sequence → Pattern → Instrument → Mix, section/form Song screen, title-bar legend |
+| 013 | [song-navigation](complete/013-song-navigation/) | complete | ui | [#30](https://github.com/kadraman/beatbax-fm1/issues/30) | Song builder: CURSOR/PAGE move the grid, K1-K4 edit values, shape-aware labels |
+| 014 | [page-knob-coverage](complete/014-page-knob-coverage/) | complete | ui | [#31](https://github.com/kadraman/beatbax-fm1/issues/31) | PAGE pages the instrument list (8) and the wave editor's 16-sample window |
+| 016 | [instrument-details](complete/016-instrument-details/) | complete | ui | [#34](https://github.com/kadraman/beatbax-fm1/issues/34) | Envelope preview + rails, header fit, live SWEEP (sweep) view, wave editing + hUGETracker bank/picker/confirm, instrument type picker + rename/delete |
 
 ## Archive (`specs/archive/`)
 
