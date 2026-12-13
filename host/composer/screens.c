@@ -332,18 +332,15 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
         case PG_SEQUENCE: {
             edit_status_t st;
             const bax_sequence_t *sq;
-            if (k == 3) {
-                bax_snprintf(buf, (size_t)cap, "CH %d", c->channel + 1);
-                break;
-            }
             if (song_is_structured(c)) {
+                /* The lane is the current section's role part (feature 015), so
+                 * the tile's pattern is the only knob with a value: a part has no
+                 * per-tile octave and is not bound to a sequence. */
                 const bax_section_t *sec = cv_cur_section(c);
                 const bax_section_part_t *part = cv_role_part(sec, c->channel);
                 int pc = part ? (int)part->pattern_count : 0;
                 if (k == 0 && part && (int)c->tile < pc)
                     bax_snprintf(buf, (size_t)cap, "%s", part->patterns[c->tile]);
-                else if (k == 2)
-                    bax_snprintf(buf, (size_t)cap, "%s", sec ? sec->name : "-");
                 break;
             }
             sq = sequence_of(c, c->channel, &st);

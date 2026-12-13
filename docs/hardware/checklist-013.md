@@ -59,7 +59,9 @@ Image: `make build` (WSL) → `firmware/app/build/beatbax-fm1.bin`, then `make p
 1. K1–K4 values readable at arm's length (normal font now). **Signed 2026-12-13.**
 2. Song builder: `SEL` on the `+` tile asks `NEW SECTION?` (SEL = yes, HOME = no); K4 switches forms.
 3. Sequence: `SEL` asks `ADD WHICH PATTERN?` (existing patterns + `NEW PATTERN`); PAGE walks lanes;
-   K4 says `UNUSED HERE`.
+   K4 says `UNUSED HERE`. On a **structured** song the strip reads `PATTERN` / `UNUSED HERE` /
+   `UNUSED HERE` / `UNUSED HERE` (it used to print the classic `OCTAVE` / `BIND SEQ` and refuse
+   them); on a classic song `OCTAVE` and `BIND SEQ` still edit.
 4. Wave instrument page (Instrument): the whole wave is drawn with a **dim sample cursor**; K1
    edits the sample, `EDIT`+CURSOR moves the cursor, K2 is the wave volume, K3 the preset picker,
    K4 `UNUSED HERE`. Press `ENV` for the editor with a bright cursor: K1 sample, K2 wave vol, K3

@@ -103,11 +103,14 @@ typedef struct {
  *
  *   voice      - bax_voice_type_t of the focused instrument (0 = unknown); only
  *                pages whose K1-K4 labels follow the instrument use it.
- *   structured - non-zero when the Song page is drawing the section/form
- *                builder. The Song screen has two shapes, so its controls have
- *                two maps: classic K1-K4 = tempo/steps/bar/channel/instrument,
- *                structured K1-K4 = pattern/instrument/tempo/steps-bar with
- *                CURSOR = section and PAGE = role.
+ *   structured - non-zero when the Song or Sequence page is drawing the
+ *                section/form builder. Both pages have two shapes, so both have
+ *                two maps: classic Song K1-K4 = TEMPO, STEPS/BAR, CHANNEL,
+ *                INSTRUMENT; classic Sequence K2/K3 = OCTAVE, BIND SEQ; and
+ *                structured Song K1-K4 = PATTERN/INSTRUMENT/TEMPO/FORM with
+ *                CURSOR = SECTION and PAGE = ROLE, structured Sequence =
+ *                PATTERN only (feature 015: a section part carries no per-tile
+ *                octave and no sequence binding).
  *
  * `NULL` means { BAX_VOICE_PULSE1, 0 } (pulse voice, classic song). */
 typedef struct {

@@ -37,6 +37,10 @@ The FM-1 panel is too small for comfortable `.bax` source editing. The product U
   sample list belongs to the `ENV` editor only. On a wave instrument `EDIT`+`CURSOR` moves the
   sample cursor for the Instrument page's K1 sample edit; bare CURSOR/PAGE stay the list.
   A control with nothing to move or page shows the unused response.
+- The **Sequence** page's K1–K4 map follows the song's shape, and the strip says which shape it is
+  on: a classic song's tile is a sequence item (tile pattern, octave, sequence binding), while a
+  structured song's lane is a section role part, so only the tile's pattern has a job and `K2`–`K4`
+  read `UNUSED HERE` (feature 015).
 - **Note keys** audition the selected instrument; on Pattern they enter notes (feature 005 / 007 detail).
 - **OCT- / OCT+** set entry / audition octave.
 - The **title bar** of every screen carries, left to right: the page name, the `EDIT` chip while the modifier is held, the octave shift as `OCT±n` (one letter can be misread as a digit — spell it), and the transport as a drawn icon (play triangle or stop square) followed by the word `PLAY` or `STOP`. Words on the bar are spelled out, not abbreviated to fit.

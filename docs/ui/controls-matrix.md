@@ -104,7 +104,7 @@ K1-K4 labels: TEMPO, STEPS/BAR, CHANNEL, INSTRUMENT (classic song)
 
 K1-K4 labels: PATTERN, INSTRUMENT, TEMPO, FORM (structured song)
 
-## SEQUENCE
+## SEQUENCE (classic song)
 
 | control | job |
 |---|---|
@@ -132,7 +132,37 @@ K1-K4 labels: PATTERN, INSTRUMENT, TEMPO, FORM (structured song)
 | KEYS | AUDITION |
 | MASTER | OUTPUT LEVEL |
 
-K1-K4 labels: PATTERN, OCTAVE, BIND SEQ, UNUSED HERE
+K1-K4 labels: PATTERN, OCTAVE, BIND SEQ, UNUSED HERE (classic song)
+
+## SEQUENCE (structured song)
+
+| control | job |
+|---|---|
+| SEQ | NEXT SCREEN |
+| HOME | BACK (HOLD: HELP) |
+| SELECT | ADD TILE |
+| ENV | ENVELOPE PAGE |
+| LFO | VIBRATO PAGE |
+| FX | EFFECT PICKER |
+| ARP | ARPEGGIO PAGE |
+| GLO | SONG SETTINGS PAGE |
+| OCT- | OCTAVE DOWN |
+| OCT+ | OCTAVE UP |
+| EDIT | REMOVE (+SELECT); MOVE (+CURSOR) |
+| PLAY | PLAY / STOP |
+| REC | REC (NOT YET: 007) |
+| SAVE | SAVE (NOT YET: 006) |
+| K1 | PATTERN |
+| K2 | UNUSED HERE (unused here) |
+| K3 | UNUSED HERE (unused here) |
+| K4 | UNUSED HERE (unused here) |
+| CURSOR | TILE (EDIT: MOVE) |
+| PAGE | CHANNEL |
+| FINE | FINE / COARSE STEP |
+| KEYS | AUDITION |
+| MASTER | OUTPUT LEVEL |
+
+K1-K4 labels: PATTERN, UNUSED HERE, UNUSED HERE, UNUSED HERE (structured song)
 
 ## PATTERN
 
