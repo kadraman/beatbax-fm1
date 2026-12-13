@@ -7,7 +7,7 @@
 - [ ] T001 Inventory what a `bax_seq_item_t` can carry versus a `bax_section_part_t` (raw,
       inst/oct/vol overrides, named effects, repeats) and write the definitive modifier list for
       FR-001 into this file
-- [ ] T002 Branch `feat/019-lossless-conversion`; add fixtures for each modifier class under
+- [ ] T002 Branch `feat/018-lossless-conversion`; add fixtures for each modifier class under
       `songs/gameboy/` (or build them inline in the test, as the composer tests already do)
 
 **Checkpoint**: the modifier list is closed and every class has a fixture.
@@ -45,7 +45,7 @@
       tile is refused and named)
 - [ ] T012 `specs/global/song-model.md` if the refusal reason belongs in the contract; regenerate
       `make controls-matrix`
-- [ ] T013 `docs/hardware/checklist-019.md`: refusal message legibility and the lossless conversion on
+- [ ] T013 `docs/hardware/checklist-018.md`: refusal message legibility and the lossless conversion on
       a real FM-1
 - [ ] T014 `make test`, `make test-engine` (golden), `make docs-pdf`; then move this folder to
       `specs/complete/` and update `specs/STATUS.md`

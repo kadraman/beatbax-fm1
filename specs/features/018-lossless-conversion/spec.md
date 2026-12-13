@@ -1,6 +1,6 @@
 ---
 title: "Classic to sectional conversion is lossless or refused"
-id: 19
+id: 18
 slug: "lossless-conversion"
 status: draft
 authors: ["kadraman"]
@@ -9,6 +9,7 @@ updated: 2026-12-13
 issue: "https://github.com/kadraman/beatbax-fm1/issues/37"
 area: song-model
 related:
+  - "specs/features/017-song-form-ownership/spec.md"
   - "specs/complete/012-shared-visual-vocabulary/spec.md"
   - "specs/complete/013-song-navigation/spec.md"
   - "specs/features/015-panel-fixes/spec.md"
@@ -135,7 +136,7 @@ form and `channel auto`, and no `seq` definition the conversion consumed.
   converted song), and writes a file with no orphan `seq` block.
 - **SC-003**: `beatbax verify` reports no warnings on every converted fixture.
 - **SC-004**: The guide's `SEL` / conversion text matches the behaviour, and a hardware pass is
-  recorded in `docs/hardware/checklist-019.md`.
+  recorded in `docs/hardware/checklist-018.md`.
 
 ## Assumptions
 

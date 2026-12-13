@@ -1,6 +1,6 @@
 # Implementation Plan: Classic to sectional conversion is lossless or refused
 
-**Spec**: [spec.md](spec.md) | **Date**: 2026-12-13 | **Branch**: `feat/019-lossless-conversion`
+**Spec**: [spec.md](spec.md) | **Date**: 2026-12-13 | **Branch**: `feat/018-lossless-conversion`
 
 ## Summary
 
