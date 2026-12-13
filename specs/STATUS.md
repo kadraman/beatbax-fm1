@@ -1,6 +1,6 @@
 # Spec status index
 
-Next available feature number: **017**
+Next available feature number: **020**
 
 ## In flight (`specs/features/`)
 
@@ -10,6 +10,9 @@ Next available feature number: **017**
 | 007 | [live-play-record](features/007-live-play-record/) | draft | firmware | [#7](https://github.com/kadraman/beatbax-fm1/issues/7) | Keys, USB MIDI, REC into patterns |
 | 011 | [model-record-slimming](features/011-model-record-slimming/) | draft | song-model | [#24](https://github.com/kadraman/beatbax-fm1/issues/24) | Slim the song-model name/raw buffers (pointerize/interning) without changing output |
 | 015 | [panel-fixes](features/015-panel-fixes/) | in-progress | ui | [#32](https://github.com/kadraman/beatbax-fm1/issues/32) | Canvas instrument/wave drawing, legible knob values, Song K4 = form, Sequence PAGE = lane |
+| 017 | [song-form-arrangement](features/017-song-form-arrangement/) | draft | ui | [#35](https://github.com/kadraman/beatbax-fm1/issues/35) | Song builder arranges the form: reorder and remove sections; the tile edit moves to Sequence |
+| 018 | [classic-song-slimming](features/018-classic-song-slimming/) | draft | ui | [#36](https://github.com/kadraman/beatbax-fm1/issues/36) | Classic Song becomes a landing page: tempo/steps leave K1/K2, only channel/instrument routing stays |
+| 019 | [lossless-conversion](features/019-lossless-conversion/) | draft | song-model | [#37](https://github.com/kadraman/beatbax-fm1/issues/37) | Classic -> sectional conversion is lossless or refused with a named reason |
 
 ## Complete (`specs/complete/`)
 
