@@ -51,6 +51,7 @@ static const char *const k_status_text[EDIT_STATUS_COUNT] = {
     "NAME ALREADY IN USE",           /* EDIT_NAME_TAKEN */
     "SECTION STILL IN A FORM",       /* EDIT_SECTION_USED */
     "INSTRUMENT IS IN USE",          /* EDIT_INST_IN_USE */
+    "NAME TOO LONG FOR inst( )",     /* EDIT_NAME_LONG */
 };
 
 const char *edit_status_text(edit_status_t status) {
@@ -492,6 +493,19 @@ edit_status_t edit_inst_rename(bax_song_t *song, size_t inst, const char *name) 
         {
             edit_status_t st = edit_pattern_editable(song, i);
             if (st != EDIT_OK) return st;
+        }
+    }
+    /* `inst(<name>)` is the longest form a token can hold. Refuse a name that
+     * cannot fit one before any reference is rewritten, so a rename never
+     * leaves a truncated token behind. */
+    if (strlen(name) + 6 > BAX_MAX_NAME_LEN - 1) {
+        for (size_t i = 0; i < song->pattern_count; i++) {
+            const bax_pattern_t *pat = &song->patterns[i];
+            for (size_t j = 0; j < pat->token_count; j++) {
+                const bax_pat_token_t *t = &pat->tokens[j];
+                if (strncmp(t->text, "inst(", 5) == 0 && inst_token_ref(t, old_name))
+                    return EDIT_NAME_LONG;
+            }
         }
     }
     /* A sequence item's raw text is authoritative. Do not clear a repeat (`*N`)
@@ -1075,6 +1089,18 @@ edit_status_t edit_pattern_new(bax_song_t *song, size_t *idx_out) {
     for (size_t i = 0; i < EDIT_PAT_DEFAULT_STEPS; i++) make_rest(&pat->tokens[i]);
     pat->token_count = EDIT_PAT_DEFAULT_STEPS;
     if (idx_out) *idx_out = idx;
+    return EDIT_OK;
+}
+
+edit_status_t edit_pattern_discard(bax_song_t *song, size_t pat) {
+    bax_pattern_t *p;
+    if (!song || pat >= song->pattern_count) return EDIT_NOT_FOUND;
+    if (pat != song->pattern_count - 1) return EDIT_RANGE;
+    p = &song->patterns[pat];
+    if (p->tokens) bax_free(p->tokens);
+    if (p->rhs) bax_free(p->rhs);
+    memset(p, 0, sizeof(*p));
+    song->pattern_count--;
     return EDIT_OK;
 }
 

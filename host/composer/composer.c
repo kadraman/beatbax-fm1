@@ -317,39 +317,54 @@ static void modal_commit_pick_pattern(composer_t *c) {
     int pick = (int)c->modal_caret;
     size_t n = c->song->pattern_count;
     size_t pat;
-    size_t pos;
+    size_t pos = 0;
+    size_t sec = 0;
+    size_t seq = 0;
+    bool structured = song_is_structured(c);
+    bool created = false;
     edit_status_t st;
     c->modal = COMPOSER_MODAL_NONE;
     c->redraw |= CW_ALL;
+
+    /* Resolve the destination first: a pick that cannot be inserted must not
+     * create a pattern, or a rejected card would still change the song. */
+    if (structured) {
+        int s = cur_section_index(c);
+        const bax_section_part_t *part;
+        int pn;
+        if (s < 0) { toast(c, "NO SECTION"); return; }
+        sec = (size_t)s;
+        part = cur_role_part(c, c->channel);
+        pn = part ? (int)part->pattern_count : 0;
+        pos = (pn > 0 && (int)c->tile < pn) ? (size_t)c->tile + 1 : (size_t)pn;
+    } else {
+        size_t count;
+        st = edit_channel_chain(c->song, c->channel, &seq);
+        if (st != EDIT_OK) { toast_status(c, st); return; }
+        count = c->song->sequences[seq].item_count;
+        pos = (count > 0 && c->tile < count) ? (size_t)c->tile + 1 : count;
+    }
 
     if (pick >= (int)n) {
         size_t idx = 0;
         st = edit_pattern_new(c->song, &idx);
         if (st != EDIT_OK) { toast_status(c, st); return; }
         pat = idx;
+        created = true;
     } else {
         pat = (size_t)pick;
     }
 
-    if (song_is_structured(c)) {
-        int sec = cur_section_index(c);
-        const bax_section_part_t *part = (sec >= 0) ? cur_role_part(c, c->channel) : NULL;
-        int pn = part ? (int)part->pattern_count : 0;
-        if (sec < 0) { toast(c, "NO SECTION"); return; }
-        pos = (pn > 0 && (int)c->tile < pn) ? (size_t)c->tile + 1 : (size_t)pn;
-        st = edit_section_insert_pattern(c->song, (size_t)sec, c->channel, pos, pat);
-        if (st == EDIT_OK) c->tile = (uint16_t)pos;
-    } else {
-        size_t seq = 0;
-        st = edit_channel_chain(c->song, c->channel, &seq);
-        if (st == EDIT_OK) {
-            size_t count = c->song->sequences[seq].item_count;
-            pos = (count > 0 && c->tile < count) ? (size_t)c->tile + 1 : count;
-            st = edit_seq_insert(c->song, seq, pos, pat);
-            if (st == EDIT_OK) c->tile = (uint16_t)pos;
-        }
+    if (structured) st = edit_section_insert_pattern(c->song, sec, c->channel, pos, pat);
+    else st = edit_seq_insert(c->song, seq, pos, pat);
+
+    if (st != EDIT_OK) {
+        /* Nothing was inserted, so drop the pattern this commit created. */
+        if (created) edit_pattern_discard(c->song, pat);
+        toast_status(c, st);
+        return;
     }
-    if (st != EDIT_OK) { toast_status(c, st); return; }
+    c->tile = (uint16_t)pos;
     clamp_state(c);
     done(c, EDIT_OK);
 }

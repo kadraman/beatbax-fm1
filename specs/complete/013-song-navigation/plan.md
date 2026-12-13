@@ -98,7 +98,7 @@ stay in `ctl_knob_label`.
   by `< section_count`.
 - `clamp_state()` allows `sec_cursor == section_count` (the `+` stop) and K1 on that stop answers
   `SELECT: ADD SECTION`; `cur_section_index()`, `cv_cur_section()`, the grid body, the canvas body
-  and `cv_song_knob_value()` all guard `section_names[]` with `< section_count` (the last shows
+  and `screens_knob_value()` all guard `section_names[]` with `< section_count` (the last shows
   `NEW` on the `+` stop).
 - `page_enc()` `PG_SONG`: role ±1, clearing `sec_pat` (moved from K2).
 - `composer_encoder()` and `composer_button()` build the ctx once per event and pass it to the
@@ -107,7 +107,7 @@ stay in `ctl_knob_label`.
 ### UI / screens
 
 `cv_knobs()` drops the `sl[4]` table and calls `ctl_knob_label()` with the ctx;
-`cv_song_knob_value()` reports the PATTERN tile name, role instrument, tempo and steps/bar for
+`screens_knob_value()` reports the PATTERN tile name, role instrument, tempo and steps/bar for
 K1–K4; the help card passes the ctx to `ctl_job()`.
 
 ### Documentation updates

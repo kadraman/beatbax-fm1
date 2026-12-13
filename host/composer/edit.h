@@ -72,6 +72,7 @@ typedef enum {
     EDIT_NAME_TAKEN,     /* another entity already uses that name */
     EDIT_SECTION_USED,   /* a form still lists the section, so it cannot be removed */
     EDIT_INST_IN_USE,    /* the instrument is referenced, so it cannot be deleted */
+    EDIT_NAME_LONG,      /* the name cannot be written inside an `inst(...)` token */
     EDIT_STATUS_COUNT
 } edit_status_t;
 
@@ -215,6 +216,12 @@ edit_status_t edit_arp_adjust(bax_song_t *song, size_t eff, int which, int delta
 edit_status_t edit_pattern_editable(const bax_song_t *song, size_t pat);
 
 edit_status_t edit_pattern_new(bax_song_t *song, size_t *idx_out);
+
+/* Drop the last pattern, for a caller that created it and then could not insert
+ * it. Only the tail is accepted: nothing can reference a pattern created in the
+ * same commit, so the counts stay consistent. */
+edit_status_t edit_pattern_discard(bax_song_t *song, size_t pat);
+
 edit_status_t edit_pattern_resize(bax_song_t *song, size_t pat, size_t steps);
 
 edit_status_t edit_pattern_set_note(bax_song_t *song, size_t pat, size_t step, int midi);

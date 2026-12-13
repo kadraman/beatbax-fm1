@@ -2154,6 +2154,35 @@ static void test_song_shape_labels(void) {
         }
     }
 
+    /* The values must follow those labels (fixbrief RB5). A classic resolver
+       would print the steps/bar under K2 and the channel instrument under K4. */
+    {
+        char val[24];
+        char bpm[16];
+        const bax_form_t *f = (c.form_cursor >= 0) ? &s.forms[c.form_cursor] : NULL;
+        snprintf(bpm, sizeof(bpm), "%d", s.bpm);
+        screens_knob_value(&c, 2, val, sizeof(val));
+        CHECK(strcmp(val, bpm) == 0);
+        screens_knob_value(&c, 3, val, sizeof(val));
+        CHECK(f != NULL && strcmp(val, f->name) == 0);
+        screens_knob_value(&c, 0, val, sizeof(val));
+        {
+            const bax_section_t *sec = (f && c.sec_cursor >= 0 &&
+                                        (size_t)c.sec_cursor < f->section_count)
+                ? bax_song_find_section(&s, f->section_names[c.sec_cursor]) : NULL;
+            int tile_ok = (sec == NULL) || strcmp(val, "NEW") == 0 || strcmp(val, "-") == 0 ||
+                          val[0] == '('; /* the tile count when no tile is selected */
+            for (int i = 0; sec && i < BAX_MAX_CHANNELS && !tile_ok; i++) {
+                const bax_section_part_t *part = &sec->parts[i];
+                if (c.sec_pat >= 0 && (size_t)c.sec_pat < part->pattern_count &&
+                    strcmp(val, part->patterns[c.sec_pat]) == 0)
+                    tile_ok = 1;
+            }
+            CHECK(tile_ok);
+            CHECK(strcmp(val, bpm) != 0); /* never the classic tempo value */
+        }
+    }
+
     /* The help card of that shape says which knob moves the grid. CURSOR/PAGE
        sit past the buttons, so scan every card of the card cycle. */
     c.nav.help = 1;
@@ -2180,6 +2209,96 @@ static void test_song_shape_labels(void) {
     }
     c.nav.help = 0;
     bax_song_free(&s);
+}
+
+/* Every cell's character, without the attributes: two renders that differ only
+ * in which cells are highlighted compare equal here. */
+static void grid_chars(const grid_t *g, char *out) {
+    int n = 0;
+    for (int r = 0; r < GRID_ROWS; r++) {
+        for (int col = 0; col < GRID_COLS; col++) out[n++] = (char)g->cell[r][col].ch;
+    }
+    out[n] = '\0';
+}
+
+/* FixBrief findings on PR #33 (fixbrief RB1 / RB3 / RB2). */
+static void test_review_fixes(void) {
+    /* RB3: a pick that cannot be inserted must not leave a new pattern behind. */
+    {
+        bax_song_t s;
+        composer_t c;
+        size_t before;
+        bax_song_init(&s);
+        CHECK_ST(edit_new_song(&s), EDIT_OK);
+        CHECK_ST(edit_song_make_sectional(&s), EDIT_OK);
+        composer_init(&c, &s);
+        g_now += 100;
+        nav_init(&c.nav);
+        nav_goto(&c.nav, SCREEN_SEQUENCE);
+        CHECK(composer_page(&c) == PG_SEQUENCE);
+        press(&c, BTN_SELECT);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_PICK_PATTERN);
+        turn(&c, ENC_CURSOR, 9); /* the caret clamps onto NEW */
+        before = s.pattern_count;
+        c.form_cursor = -1; /* the builder has no section left to insert into */
+        press(&c, BTN_SELECT);
+        CHECK(composer_modal(&c) == COMPOSER_MODAL_NONE);
+        CHECK(s.pattern_count == before); /* the rejected pick added nothing */
+        CHECK(toast_is(&c, "NO SECTION"));
+        bax_song_free(&s);
+    }
+
+    /* RB1: a name that cannot be written inside `inst(...)` is refused before any
+       reference is rewritten, so the pattern keeps its working token. */
+    {
+        bax_song_t s;
+        char longname[BAX_MAX_NAME_LEN];
+        memset(longname, 'A', 60);
+        longname[60] = '\0';
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst lead type=pulse1 duty=50\n"
+                         "pat p1 = inst(lead) C4 . . .\n"
+                         "seq s1 = p1\n"
+                         "channel 1 => inst lead seq s1\n", &s));
+        CHECK(song_contains(&s, "inst(lead)"));
+        CHECK_ST(edit_inst_rename(&s, 0, longname), EDIT_NAME_LONG);
+        CHECK(song_contains(&s, "inst(lead)"));
+        CHECK(strcmp(s.instruments[0].name, "lead") == 0);
+        /* A name that still fits is accepted. */
+        CHECK_ST(edit_inst_rename(&s, 0, "lead_alt"), EDIT_OK);
+        CHECK(song_contains(&s, "inst(lead_alt)"));
+        bax_song_free(&s);
+    }
+
+    /* RB2: the grid wave preview follows the cursor's 16-sample block on the
+       Instrument page too, so K1 never edits a sample that is not drawn. */
+    {
+        bax_song_t s;
+        composer_t c;
+        static grid_t ga, gb;
+        static char ca[GRID_ROWS * GRID_COLS + 1];
+        static char cb[GRID_ROWS * GRID_COLS + 1];
+        CHECK(parse_text("chip gameboy\nbpm 120\n"
+                         "inst w0 type=wave\n"
+                         "pat p1 = C4 . . .\n"
+                         "seq s1 = p1\n"
+                         "channel 1 => inst w0 seq s1\n", &s));
+        s.instruments[0].wave.count = 32;
+        for (int i = 0; i < 16; i++) s.instruments[0].wave.samples[i] = 0;
+        for (int i = 16; i < 32; i++) s.instruments[0].wave.samples[i] = 15;
+        composer_init(&c, &s);
+        g_now += 100;
+        nav_goto(&c.nav, SCREEN_INSTRUMENT);
+        CHECK(composer_page(&c) == PG_INSTRUMENT);
+        c.wave_cursor = 0;
+        render(&c, &ga);
+        grid_chars(&ga, ca);
+        c.wave_cursor = 16;
+        render(&c, &gb);
+        grid_chars(&gb, cb);
+        CHECK(strcmp(ca, cb) != 0); /* samples 0-15 and 16-31 differ */
+        bax_song_free(&s);
+    }
 }
 
 /* Feature 014: PAGE pages the instrument list and the wave editor's window. */
@@ -3208,6 +3327,7 @@ int main(int argc, char **argv) {
     test_screens();
     test_song_shape_labels();
     test_page_knob();
+    test_review_fixes();
     test_compile();
     test_oom();
 

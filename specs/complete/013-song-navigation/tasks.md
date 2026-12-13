@@ -50,7 +50,7 @@
       `section_count` after each edit; guard the open-pattern path with `< section_count`. K1 on the
       `+` stop answers `SELECT: ADD SECTION`.
 - [x] T018 `host/composer/screens.c`: outline the `+` tile when `sec_cursor == section_count` (canvas)
-      and show the grid body's `+ ADD SECTION: PRESS SEL` line; `cv_song_knob_value()` shows `NEW`
+      and show the grid body's `+ ADD SECTION: PRESS SEL` line; `screens_knob_value()` shows `NEW`
       there; guard every `section_names[]` lookup.
 - [x] T019 `host/tests/composer/test_composer.c`: turning onto `+` and past it leaves the form
       unchanged; `SEL` adds exactly one section and selects it; the Song page stays open.
@@ -68,7 +68,7 @@
 ## Phase 3: User Story 3 — one source of truth for labels (P2)
 
 - [x] T030 `host/composer/screens.c` `cv_knobs()`: delete the `sl[4]` table, use
-      `ctl_knob_label()` with the ctx; `cv_song_knob_value()` reports PATTERN tile, role
+      `ctl_knob_label()` with the ctx; `screens_knob_value()` reports PATTERN tile, role
       instrument, tempo and steps/bar for K1–K4.
 - [x] T031 `host/composer/screens.c`: pass the ctx to `ctl_job()`/`ctl_knob_label()` in the help
       card and the legacy grid renderer.

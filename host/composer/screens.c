@@ -269,6 +269,43 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
 
     switch (page) {
         case PG_SONG:
+            /* Structured songs are moved by CURSOR/PAGE, so the knobs show the
+             * selected tile of the role lane, the role's instrument, the tempo
+             * and the form; a classic song keeps the old values. One resolver
+             * serves the grid, the canvas and the docs (fixbrief RB5). */
+            if (song_is_structured(c)) {
+                const bax_form_t *f = (c->form_cursor >= 0) ? &s->forms[c->form_cursor] : NULL;
+                if (k == 0) {
+                    /* The "+" stop past the last tile is where a section is added. */
+                    if (f && c->sec_cursor >= 0 && (size_t)c->sec_cursor >= f->section_count) {
+                        bax_snprintf(buf, (size_t)cap, "NEW");
+                    } else {
+                        const bax_section_t *sec = (f && c->sec_cursor >= 0)
+                            ? bax_song_find_section(s, f->section_names[c->sec_cursor]) : NULL;
+                        if (sec) {
+                            const bax_section_part_t *part = cv_role_part(sec, c->role_cursor);
+                            int pc = part ? (int)part->pattern_count : 0;
+                            if (part && c->sec_pat >= 0 && c->sec_pat < pc)
+                                bax_snprintf(buf, (size_t)cap, "%s", part->patterns[c->sec_pat]);
+                            else if (c->sec_pat == pc)
+                                bax_snprintf(buf, (size_t)cap, "NEW");
+                            else
+                                bax_snprintf(buf, (size_t)cap, "(%d)", pc);
+                        } else {
+                            bax_snprintf(buf, (size_t)cap, "-");
+                        }
+                    }
+                } else if (k == 1) {
+                    int idx = edit_auto_form_inst_index(s, c->role_cursor);
+                    if (idx >= 0 && (size_t)idx < s->instrument_count)
+                        bax_snprintf(buf, (size_t)cap, "%s", s->instruments[idx].name);
+                } else if (k == 2) {
+                    bax_snprintf(buf, (size_t)cap, "%d", s->bpm);
+                } else if (f) {
+                    bax_snprintf(buf, (size_t)cap, "%s", f->name);
+                }
+                break;
+            }
             if (k == 0) bax_snprintf(buf, (size_t)cap, "%d", s->bpm);
             else if (k == 1) bax_snprintf(buf, (size_t)cap, "%d", s->steps_per_bar);
             else if (k == 2) bax_snprintf(buf, (size_t)cap, "CH %d", c->channel + 1);
@@ -515,19 +552,18 @@ static void draw_wave_graph(grid_t *g, int row, const bax_instrument_t *in, int 
     char hdr[GRID_COLS + 1];
     int n = (int)in->wave.count;
     int cur = cursor >= 0 ? cursor : 0;
-    int start = 0;
+    int start, end;
     if (n < 1 || n > BAX_MAX_WAVE_SAMPLES) n = BAX_MAX_WAVE_SAMPLES;
     if (cur > n - 1) cur = n - 1;
-    /* The legacy preview still shows 16 cells; follow the cursor's 16-sample block. */
-    if (bright) {
-        int end;
-        start = (cur / WAVE_SAMPLES_PER_PAGE) * WAVE_SAMPLES_PER_PAGE;
-        end = start + WAVE_SAMPLES_PER_PAGE - 1;
-        if (end > n - 1) end = n - 1;
-        bax_snprintf(hdr, sizeof(hdr), "WAVE %d (%d-%d)", n, start, end);
-    } else {
-        bax_snprintf(hdr, sizeof(hdr), "WAVE %d", n);
-    }
+    /* The grid holds 16 cells, so it shows the cursor's 16-sample block on both
+     * pages: otherwise K1 would edit a sample that is not drawn and the dim
+     * cursor would vanish. `bright` only picks the highlight; the header names
+     * the block on the ENV editor, like the canvas title does. */
+    start = (cur / WAVE_SAMPLES_PER_PAGE) * WAVE_SAMPLES_PER_PAGE;
+    end = start + WAVE_SAMPLES_PER_PAGE - 1;
+    if (end > n - 1) end = n - 1;
+    if (bright) bax_snprintf(hdr, sizeof(hdr), "WAVE %d (%d-%d)", n, start, end);
+    else bax_snprintf(hdr, sizeof(hdr), "WAVE %d", n);
     grid_field(g, 0, row - 1, GRID_COLS, hdr, A_GREY);
     for (int i = 0; i < 16; i++) {
         int si = start + i;
@@ -1113,51 +1149,6 @@ static int cv_text_fit(canvas_t *cv, int x, int y, int max_w, const char *text, 
     }
 }
 
-/* Value shown on the Song K1-K4 strip. For a structured song the grid is moved
-   by CURSOR/PAGE, so the knobs show the selected pattern tile, the role's
-   instrument, tempo and steps/bar; a classic song keeps the old values. */
-static void cv_song_knob_value(const composer_t *c, int k, char *buf, int cap) {
-    const bax_song_t *s = c->song;
-    if (composer_page(c) != PG_SONG || !song_is_structured(c)) {
-        screens_knob_value(c, k, buf, cap);
-        return;
-    }
-    {
-        const bax_form_t *f = (c->form_cursor >= 0) ? &s->forms[c->form_cursor] : NULL;
-        if (k == 0) {
-            /* The selected tile of the role lane; the "+" stop adds one. */
-            if (f && c->sec_cursor >= 0 && (size_t)c->sec_cursor >= f->section_count) {
-                bax_snprintf(buf, (size_t)cap, "NEW");
-            } else {
-                const bax_section_t *sec = (f && c->sec_cursor >= 0)
-                    ? bax_song_find_section(s, f->section_names[c->sec_cursor]) : NULL;
-                if (sec) {
-                    const bax_section_part_t *part = cv_role_part(sec, c->role_cursor);
-                    int pc = part ? (int)part->pattern_count : 0;
-                    if (part && c->sec_pat >= 0 && c->sec_pat < pc)
-                        bax_snprintf(buf, (size_t)cap, "%s", part->patterns[c->sec_pat]);
-                    else if (c->sec_pat == pc)
-                        bax_snprintf(buf, (size_t)cap, "NEW");
-                    else
-                        bax_snprintf(buf, (size_t)cap, "(%d)", pc);
-                } else {
-                    bax_snprintf(buf, (size_t)cap, "-");
-                }
-            }
-        } else if (k == 1) {
-            /* The role's channel instrument (auto-form inst list). */
-            int idx = edit_auto_form_inst_index(s, c->role_cursor);
-            if (idx >= 0 && (size_t)idx < s->instrument_count)
-                bax_snprintf(buf, (size_t)cap, "%s", s->instruments[idx].name);
-        } else if (k == 2) {
-            bax_snprintf(buf, (size_t)cap, "%d", s->bpm);
-        } else {
-            /* K4 = the form the builder is showing (feature 015). */
-            if (f) bax_snprintf(buf, (size_t)cap, "%s", f->name);
-        }
-    }
-}
-
 /* Title bar: blue band, page name left, EDIT chip + octave + transport right.
  *
  * The transport is a drawn icon (play triangle / stop square) followed by the
@@ -1235,7 +1226,7 @@ static void cv_knobs(canvas_t *cv, const composer_t *c) {
         /* Value right-aligned in x=150..236 (small font so long names fit). A
            dialog supplies its own labels and leaves the values blank. */
         val[0] = '\0';
-        if (!modal) cv_song_knob_value(c, k, val, sizeof(val));
+        if (!modal) screens_knob_value(c, k, val, sizeof(val));
         {
             /* Normal font, right-aligned. The small font was hard to read at
                arm's length on the panel (checklist-013 row 14). */
