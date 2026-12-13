@@ -13,9 +13,18 @@ upscaled ×3 with nearest-neighbour, so the source pixels stay exact.
 | `pattern.png` | Pattern | 8×2 step cells: note names, teal sustain cells, length bars, hit names, and the red/white/yellow FX / INST / VOL badge chips (step 4 carries all three) |
 | `dialog-new-pattern.png` | Pattern — new-pattern confirm | `K3` turned past the last pattern asks before creating one: `SEL` = yes, `HOME` = no |
 | `dialog-rename.png` | Pattern — rename dialog | `EDIT`+`K3`: cycle characters with `K1`/`K3`, move the caret with `CURSOR`, `SEL` accepts |
-| `instrument.png` | Instrument | Duty, envelope graph, wave drawing |
+| `dialog-pick-wave.png` | Wave — preset picker | `K2`/`K3` (`PRESET`) or `SEL` (`WAVE LIST`): 11 hUGETracker default waves with a shape preview; `CURSOR`/`PAGE` pick, `SEL` chooses, `HOME` cancels |
+| `dialog-confirm-wave.png` | Wave — replace confirm | A different preset asks `REPLACE WAVE?`; `SEL` replaces, `HOME` keeps the edits |
+| `sweep-view.png` | ENV — Pulse 1 SWEEP view | `SEL` on the envelope switches to the SWEEP page (two-tab ENVELOPE / SWEEP indicator): K1 time, K2 mode (OFF/UP/DOWN), K3 shift; edits are live and notes audition; `SEL` returns to ENVELOPE |
+| `dialog-new-instrument.png` | Instrument — new instrument picker | `CURSOR` past the last instrument (or `EDIT`+`SEL`) opens a type picker (PULSE1 / PULSE2 / WAVE / NOISE); `CURSOR`/`K1`/`K2`/`PAGE` pick, `SEL` creates, `HOME` cancels |
+| `dialog-delete-instrument.png` | Instrument — delete confirm | `EDIT`+`K4` asks before deleting an unreferenced instrument (`SEL` deletes, `HOME` keeps); an instrument still in use is refused |
+| `instrument.png` | Instrument — pulse voice | Envelope preview + duty rail; K1 duty, K2 level (envelope start), K3 period, K4 unused; values only in the K strip |
+| `instrument-wave.png` | Instrument — wave voice | Wave with a **dim sample cursor**; K1 sample, `EDIT`+CURSOR moves, K2 wave vol, K3 preset picker, K4 unused |
+| `instrument-noise.png` | Instrument — noise voice | Envelope preview + width rail (7 / 15); K1 width, K2 level, K3 period, K4 length (NR41) |
+| `instrument-long-name.png` | Instrument — long name | The header fits the position/page/name and right-aligns the voice label instead of overwriting it |
 | `mix.png` | Mix | Channel levels, mute/solo |
-| `envelope.png` | Envelope | Envelope graph (pulse/noise) or wave drawing (wave) |
+| `envelope.png` | Envelope | Envelope graph of a pulse/noise instrument |
+| `envelope-wave.png` | Envelope — wave voice | Wave editor at sample 16: the header names the current block, `WAVE 32 (16-31)` |
 | `vibrato.png` | Vibrato (LFO) | Vibrato effect parameters |
 | `effects.png` | Effects (FX) | Named-effect picker |
 | `arpeggio.png` | Arpeggio (ARP) | Arpeggio effect parameters |

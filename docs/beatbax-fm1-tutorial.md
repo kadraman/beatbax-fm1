@@ -225,15 +225,14 @@ header shows the one you are editing.
    PULSE1` — instrument 1 of 4, named `lead`, on the pulse channel.
 2. Turn `K1` (`DUTY`) through 12.5 / 25 / 50 / 75 %. Duty is the pulse's edge: 12.5 % is
    thin and nasal, 50 % is hollow and round. Strike a note key between turns to hear it.
-3. Turn `K2` (`VOLUME`). `AUTO` hands the level to the hardware envelope (step 5); a number
-   pins a fixed volume instead.
-4. Turn `K4` (`LENGTH`). `OFF` means the note rings until the next one; a number makes it a
-   short plucked sound that decays on its own.
-5. Press `ENV`. `K1` (`LEVEL`) 0–15, `K2` (`DIRECTION`) up / down / flat, `K3` (`PERIOD`)
+3. Turn `K2` (`LEVEL`). This is the hardware envelope's start level (0–15) — on a Game Boy
+   pulse there is no separate constant-volume register, so this is the real volume; on a new
+   instrument it is 15. `K3` (`PERIOD`) 0–7 is the envelope speed (0 = constant).
+4. Press `ENV`. `K1` (`LEVEL`) 0–15, `K2` (`DIRECTION`) up / down / flat, `K3` (`PERIOD`)
    0–7. `down` with a level around 13 gives the classic chiptune fade. The graph redraws as
    you turn.
 
-![Instrument screen: duty, volume, length and the envelope graph](ui/screenshots/instrument.png)
+![Instrument screen: duty, level, period and the envelope graph](ui/screenshots/instrument.png)
 
 ![Envelope page: level, direction, period](ui/screenshots/envelope.png)
 
@@ -241,8 +240,8 @@ header shows the one you are editing.
 
 - A different instrument is shown: `K3` or the cursor knob picks which instrument you are
   editing; `SEL` is what assigns it to the channel.
-- `K2` says `UNUSED HERE`: on a wave instrument the level *is* the wave volume, so it is
-  edited with `K1`.
+- `K4` says `UNUSED HERE`: a pulse/wave has no renderable hardware `length`; only noise shows a
+  `LENGTH` knob (the NR41 counter).
 
 **Checkpoint:** `lead` has a duty, an envelope direction and a period you chose, and the
 pattern sounds different when you `PLAY` it.
@@ -255,27 +254,30 @@ pattern sounds different when you `PLAY` it.
 1. Get to channel 3: press `HOME` until the header reads `SONG`, turn `K3` (`CHANNEL`) until
    it shows `CH 3`, then press `SEQ` three times (Sequence → Pattern → Instrument). The
    header should read `3/4 BASS WAVE`.
-2. `K1` (`WAVE VOL`) sets the wave channel's output level: 0 / 25 / 50 / 100 %.
+2. `K2` (`WAVE VOL`) sets the wave channel's output level: 0 / 25 / 50 / 100 %; `K1`
+   (`SAMPLE`) edits the sample under the dim cursor and `EDIT`+`CURSOR` moves that cursor.
 3. Press `ENV`. On a wave instrument this page becomes the **wave draw** editor.
-4. Turn `K3` (`PRESET`) through triangle / saw / square / sine and listen: the channel is
-   playing that shape. `SEL` also steps to the next preset.
-5. Now make it yours: the cursor knob walks the 32 samples (the window auto-scrolls to
-   follow) and `K1` (`SAMPLE`) sets the height of the sample under the cursor, 0–15.
-   Flatten the middle of a triangle and it turns hollow; push the middle up and it turns
-   square-ish.
+4. Turn `K3` (`PRESET`) to open **PICK WAVE**: 11 default shapes (`PULSE 12`, `PULSE 25`,
+   `SQUARE`, `PULSE 75`, `SAW`, `TRIANGLE`, `SINE`, `BUZZ`, `ORGAN`, `HARMONIC`, `METAL`).
+   `CURSOR`/`PAGE` pick, `SEL` chooses; a different shape asks `REPLACE WAVE?` (`SEL` = replace,
+   `HOME` = keep your edits). `SEL` on the ENV page is `WAVE LIST`, the same picker.
+5. Now make it yours: the graph shows **all 16 or 32 samples**; the cursor knob walks them one
+   at a time, the `ALGORITHM` knob jumps 16, and `K1` (`SAMPLE`) sets the height of the sample
+   under the bar, 0–15. Flatten the middle of a triangle and it turns hollow; push the middle up
+   and it turns square-ish.
 6. Go to **Pattern** and write a bass line — long notes work best, so set `K2` (`LENGTH`)
    to 2 or 4 on the first note of each phrase.
 
-![The wave-draw page (ENV on a wave instrument)](ui/screenshots/envelope.png)
+![The wave-draw page (ENV on a wave instrument)](ui/screenshots/envelope-wave.png)
 
 *On a wave instrument the envelope page is the wave editor: `K1` sample value,
-`K2` wave volume, `K3` preset; all 16 or 32 samples are drawn, the cursor knob walks them and
-the `ALGORITHM` knob jumps 16.*
+`K2` wave volume, `K3` preset picker (`SEL` = wave list); all 16 or 32 samples are drawn, the
+cursor knob walks them and the `ALGORITHM` knob jumps 16.*
 
 **If it does not work**
 
 - `SEL` answers `NOT A WAVE INSTRUMENT`: the envelope page only draws waves for a `wave`
-  instrument — pick `bass` with `K3` on the Instrument screen.
+  instrument — pick `bass` on the Instrument screen (SELECT/PAGE move the list).
 - The bass is silent: `WAVE VOL` may be 0 %, or the channel's instrument is not `bass`.
 - `K2` on the envelope page is the *wave* volume, not the instrument volume — that is the
   same value `K1` shows on the Instrument screen.
@@ -533,21 +535,22 @@ play
 
 | Control | Song | Sequence | Pattern | Instrument | Mix |
 |---------|------|----------|---------|------------|-----|
-| K1 | Tempo / Pattern tile | Tile pattern | Note | Duty · Wave vol · Width | Level |
-| K2 | Steps-bar / Role instrument | Octave | Length | Volume | Mute |
-| K3 | Channel / Tempo | Bind seq | Pattern | Instrument | Solo |
-| K4 | Instrument / Form | — | Effect | Length | Channel |
+| K1 | Tempo / Pattern tile | Tile pattern | Note | Duty · Sample · Width | Level |
+| K2 | Steps-bar / Role instrument | Octave | Length | Level / Wave vol | Mute |
+| K3 | Channel / Tempo | Bind seq | Pattern | Period / Preset picker | Solo |
+| K4 | Instrument / Form | — | Effect | Length (noise) / — | Channel |
 | `SEL` | make sectional / open pattern | add pattern (pick) | clear step | use for channel | mute |
 | `EDIT`+`SEL` | — | remove tile | hold step | — | solo |
 | `EDIT`+K1 | tile pattern (structured) | — | — | — | — |
-| `EDIT`+cursor | rename section (structured) | — | — | — | — |
-| `EDIT`+K3 | — | — | rename pattern | — | — |
+| `EDIT`+cursor | rename section (structured) | — | — | move wave sample (wave) | — |
+| `EDIT`+K3 | — | — | rename pattern | rename instrument | — |
+| `EDIT`+K4 | — | — | note's instrument switch | delete instrument (confirm) | — |
 | `EDIT`+K4 | — | — | note's instrument | — | — |
-| `CURSOR` | Section | Tile | Step | Instrument | Channel |
-| `PAGE` | Role lane | Channel | Page of 16 steps | Page of 8 instruments | — |
+| `CURSOR` | Section | Tile | Step | Instrument (wave: `EDIT`+cursor = sample) | Channel |
+| `PAGE` | Role lane | Channel | Page of 16 steps | Page of 8 instruments (wave: sample on ENV) | — |
 | `PLAY` | play song | play song | solo this pattern | play song | play song |
 
-Detail pages: `ENV` envelope / wave draw · `LFO` vibrato · `ARP` arpeggio · `FX` effects ·
+Detail pages: `ENV` envelope / wave draw (Pulse 1: `SEL` = `SWEEP`) · `LFO` vibrato · `ARP` arpeggio · `FX` effects ·
 `GLO` song settings (`SEL` = NEW SONG). `HOME` = back, hold `HOME` = help card,
 `SEQ` = next screen, `OCT−`/`OCT+` = octave shift, `PRESETS` = fine/coarse step.
 

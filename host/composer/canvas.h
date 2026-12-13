@@ -129,9 +129,14 @@ int canvas_text(canvas_t *c, int x, int y, const char *text, uint16_t rgb);
    For dense tile labels. Returns the x position after the last character. */
 int canvas_text_small(canvas_t *c, int x, int y, const char *text, uint16_t rgb);
 
-/* Text at header scale (5×7 font at 2×, 10 × 14 px per character).
-   Returns the x position after the last character. */
+/* Text at header scale (5×7 font at 2×, 10 × 14 px glyph, 12 px pitch). This is
+   the readable graph-title font used by the Instrument/ENV pages. Returns the x
+   position after the last character. */
 int canvas_text_header(canvas_t *c, int x, int y, const char *text, uint16_t rgb);
+
+/* 5×7 font at 1× (5 × 7 px glyph, 6 px pitch): a legible one-line hint that
+   stays narrower than canvas_text_header(). */
+int canvas_text_header_small(canvas_t *c, int x, int y, const char *text, uint16_t rgb);
 
 /* ---- Dirty-rect management ---- */
 

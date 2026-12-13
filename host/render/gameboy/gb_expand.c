@@ -544,7 +544,7 @@ bool gb_song_resolve(const bax_song_t *song, uint32_t sample_rate,
             if (len == 0) {
                 continue;
             }
-            if (inst->type == BAX_VOICE_NOISE && inst->length > 0) {
+            if (inst->type == BAX_VOICE_NOISE && inst->length >= 0) {
                 int l = inst->length > 63 ? 63 : inst->length;
                 uint32_t hw = (uint32_t)(((uint64_t)(64 - l) * sample_rate) >> 8); /* / 256 */
                 if (hw > len) {

@@ -62,13 +62,24 @@ extern "C" {
 #define COMPOSER_TOAST_MS 2000u
 #define COMPOSER_TOAST_LEN 40
 
+/* Movement pages (features 014/015). One PAGE click moves the instrument
+ * selection by INSTR_PER_PAGE and walks the wave editor by
+ * WAVE_SAMPLES_PER_PAGE samples. The wave graph always draws the whole wave
+ * (16 or 32 samples), so PAGE is a fast walk, not a hidden window. */
+#define INSTR_PER_PAGE 8
+#define WAVE_SAMPLES_PER_PAGE 16
+
 /* A dialog drawn over the page body (feature 012). */
 typedef enum {
     COMPOSER_MODAL_NONE = 0,
     COMPOSER_MODAL_NEW_PATTERN, /* "create a new pattern?" — SELECT = yes, HOME = no */
     COMPOSER_MODAL_NEW_SECTION, /* "add a section to this form?" — SELECT = yes, HOME = no */
     COMPOSER_MODAL_PICK_PATTERN, /* sequence insert: pick an existing pattern or NEW */
-    COMPOSER_MODAL_RENAME       /* pattern name entry — SELECT = ok, HOME = cancel */
+    COMPOSER_MODAL_RENAME,      /* pattern name entry — SELECT = ok, HOME = cancel */
+    COMPOSER_MODAL_PICK_WAVE,   /* wave preset list — SELECT = choose, HOME = cancel */
+    COMPOSER_MODAL_CONFIRM_WAVE, /* "replace wave?" — SELECT = yes, HOME = keep */
+    COMPOSER_MODAL_NEW_INSTRUMENT, /* type picker — CURSOR/PAGE pick, SELECT = create */
+    COMPOSER_MODAL_DELETE_INSTRUMENT /* "delete instrument?" — SELECT = yes, HOME = keep */
 } composer_modal_t;
 
 /* Characters the rename dialog cycles through, in this order. */
@@ -88,7 +99,6 @@ typedef struct {
     uint16_t tile;         /* Chain cursor */
     uint8_t wave_cursor;   /* Wave drawing cursor 0..31 */
     uint8_t wave_scroll;   /* first visible wave sample (0..16) */
-    uint8_t wave_preset;   /* last applied wave preset */
     int16_t vib_eff;       /* vibrato effect on the LFO page, -1 none */
     int16_t arp_eff;       /* arpeggio effect on the ARP page, -1 none */
     uint8_t fx_pick;       /* FX picker highlight: 0 none, 1.. = n-th named effect */
@@ -121,8 +131,11 @@ typedef struct {
     uint8_t solo;          /* PLAY auditions just the current pattern */
     uint8_t modal;         /* composer_modal_t: dialog over the body */
     uint8_t rename_section; /* 1: the rename dialog edits the section, not a pattern */
+    uint8_t rename_inst;    /* 1: the rename dialog edits the instrument */
     char modal_name[BAX_MAX_NAME_LEN]; /* rename buffer */
-    uint8_t modal_caret;   /* rename caret position */
+    uint8_t modal_caret;   /* rename caret / pick-list position */
+    uint8_t modal_pick;    /* pending wave preset index for the confirm card */
+    uint8_t env_sweep;     /* ENV page on Pulse 1: 0 envelope, 1 sweep view */
     char status[16];        /* persistent status line ("" = none), e.g. "MAX 1234 US" */
     uint32_t now;          /* last time seen (ms) */
 } composer_t;

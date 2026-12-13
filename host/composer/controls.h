@@ -113,6 +113,7 @@ typedef struct {
 typedef struct {
     int voice;
     int structured;
+    int sweep_view; /* ENV page on Pulse 1: 1 = sweep editor, 0 = envelope */
 } ctl_ctx_t;
 
 /* Job of a control on a page. Total: every page x control has an entry. */

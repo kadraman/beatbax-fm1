@@ -23,10 +23,19 @@ The FM-1 panel is too small for comfortable `.bax` source editing. The product U
 - **SEQ** cycles the composer screens: Song → Sequence → Pattern → Instrument → Mix → Song.
 - **HOME** backs out one level. **Hold HOME** shows that screen’s help / control card.
 - **K1–K4** always bind to **four labeled on-screen parameters** on the current page.
+- On the Instrument page, pulse/noise show the real hardware volume (envelope `LEVEL` / `PERIOD`)
+  rather than a `vol=` that BeatBax does not render on those voices; `LENGTH` (NR41) appears only
+  on noise. `EDIT`+`SEL` opens the new-instrument type picker, `EDIT`+`K3` renames (all references
+  follow), and `EDIT`+`K4` asks before deleting an unreferenced instrument (in-use instruments
+  are refused).
 - **CURSOR** and **PAGE** are the movement encoders. On the Song builder's grid the `CURSOR`
   knob moves along the sections (horizontal) and the `PAGE` knob down the role lanes (vertical),
   so the four K-knobs stay on values. Elsewhere `PAGE` pages a list that is longer than the
   screen (16 steps; the Sequence's channel lanes; 8 instruments; the wave samples, 16 or 32).
+  The two encoders always act on the **same list on the same page**, whatever the selected
+  instrument is: the Instrument page is the instrument list for every voice, and the wave
+  sample list belongs to the `ENV` editor only. On a wave instrument `EDIT`+`CURSOR` moves the
+  sample cursor for the Instrument page's K1 sample edit; bare CURSOR/PAGE stay the list.
   A control with nothing to move or page shows the unused response.
 - **Note keys** audition the selected instrument; on Pattern they enter notes (feature 005 / 007 detail).
 - **OCT- / OCT+** set entry / audition octave.

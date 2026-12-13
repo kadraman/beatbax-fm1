@@ -49,8 +49,13 @@ Instruments configure channel parameters and envelopes.
 - `sweep` (*Pulse 1 only*):
   - Object notation: `{"time": 0..7, "direction": "up"|"down", "shift": 0..7}`
   - Compact notation: `<time>,<dir>,<shift>` (e.g. `sweep=4,down,7`)
-- `length`: Sound length counter (0..64)
-- `vol`: Constant volume level (0..15)
+- `length`: Sound length counter (0..64). On the Game Boy, BeatBax applies this
+  only to the **noise** channel's NR41 (note duration = `(64 − length) / 256`s).
+  Pulse/wave `length` is preserved but not rendered.
+- `vol`: Constant volume level (0..15). This is **metadata only on the Game
+  Boy**: BeatBax does not render it on pulse/noise (their level IS the hardware
+  envelope start, `env.level`), and for a wave it is the `volume=` percentage.
+  It is preserved for round-trip, not re-synthesised.
 - `vol_env`: Software volume macro array `[v0, v1, ...]`
 - `pitch_env`: Software pitch offset array `[p0, p1, ...]`
 - `duty_env`: Software duty macro array (values `0`–`3`)

@@ -79,6 +79,20 @@ static const bax_instrument_t *inst_at(const composer_t *c, int idx) {
     return &c->song->instruments[idx];
 }
 
+/* Instrument header: position, then the PAGE block when the list is longer than
+ * one PAGE jump (feature 015: a jump of 8 must be visible on the panel), then
+ * the instrument name. Shared by the grid preview and the device canvas. */
+static void instrument_header(const composer_t *c, const bax_instrument_t *in,
+                              char *buf, size_t cap) {
+    int total = (int)c->song->instrument_count;
+    int pages = (total + INSTR_PER_PAGE - 1) / INSTR_PER_PAGE;
+    int page = (c->inst < 0 ? 0 : c->inst) / INSTR_PER_PAGE + 1;
+    if (pages > 1)
+        bax_snprintf(buf, cap, "%d/%d P%d/%d %s", c->inst + 1, total, page, pages, in->name);
+    else
+        bax_snprintf(buf, cap, "%d/%d %s", c->inst + 1, total, in->name);
+}
+
 static const bax_pattern_t *cur_pattern(const composer_t *c) {
     if (c->pat < 0 || (size_t)c->pat >= c->song->pattern_count) return NULL;
     return &c->song->patterns[c->pat];
@@ -93,6 +107,21 @@ static bool song_is_structured(const composer_t *c) {
 static void screens_ctl_ctx(const composer_t *c, ctl_ctx_t *ctx) {
     ctx->voice = composer_voice(c);
     ctx->structured = song_is_structured(c) ? 1 : 0;
+    ctx->sweep_view = c->env_sweep ? 1 : 0;
+}
+
+/* The page name that reads correctly for the current voice. The ENV screen is
+ * the envelope page, but on a wave instrument it is the wave drawing screen and
+ * on Pulse 1 in sweep mode it is the hardware SWEEP screen — those are not
+ * envelope displays, so the title must say so. */
+static const char *screen_page_title(const composer_t *c) {
+    page_t page = composer_page(c);
+    int v = composer_voice(c);
+    if (page == PG_ENV) {
+        if (v == BAX_VOICE_PULSE1 && c->env_sweep) return "SWEEP";
+        if (v == BAX_VOICE_WAVE) return "WAVE";
+    }
+    return nav_page_name(page);
 }
 
 /* Current section (structured songs): the one selected on the Song screen. */
@@ -151,8 +180,11 @@ static void mix_level(const composer_t *c, int ch, int *value, int *max) {
     if (in->type == BAX_VOICE_WAVE) {
         *value = in->wave_volume;
         *max = 100;
-    } else if (in->vol >= 0) {
-        *value = in->vol;
+    } else if (in->env.present) {
+        /* Pulse/noise have no independent constant-volume register: their level
+         * IS the hardware envelope's initial level (NRx2). BeatBax does not
+         * render a plain vol= on these voices. */
+        *value = in->env.level;
     }
 }
 
@@ -173,19 +205,18 @@ static void primary_value(const composer_t *c, int idx, char *buf, int cap) {
     }
 }
 
-static void vol_value(const composer_t *c, int idx, char *buf, int cap) {
+static void level_value(const composer_t *c, int idx, char *buf, int cap) {
     const bax_instrument_t *in = inst_at(c, idx);
     if (!in) {
         bax_snprintf(buf, (size_t)cap, "-");
-    } else if (in->type == BAX_VOICE_WAVE) {
-        bax_snprintf(buf, (size_t)cap, "%d%%", in->wave_volume);
-    } else if (in->vol < 0) {
-        bax_snprintf(buf, (size_t)cap, "AUTO");
     } else {
-        bax_snprintf(buf, (size_t)cap, "%d", in->vol);
+        int v = edit_inst_get(c->song, (size_t)idx, IP_ENV_LEVEL, 0);
+        if (v < 0) v = 15;
+        bax_snprintf(buf, (size_t)cap, "%d", v);
     }
 }
 
+/* Noise-only hardware length: -1 (OFF) or the NR41 counter 0..63. */
 static void length_value(const composer_t *c, int idx, char *buf, int cap) {
     const bax_instrument_t *in = inst_at(c, idx);
     if (!in || in->length < 0) bax_snprintf(buf, (size_t)cap, "OFF");
@@ -289,19 +320,27 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
             break;
         }
         case PG_INSTRUMENT:
+            if (c->edit_down && (k == 2 || k == 3)) {
+                /* EDIT re-purposes K3/K4 to RENAME/DELETE. */
+                buf[0] = '\0';
+                break;
+            }
             if (composer_voice(c) == BAX_VOICE_WAVE) {
-                /* Wave: SAMPLE under the cursor, then the wave volume. */
                 const bax_instrument_t *wi = inst_at(c, idx);
                 if (k == 0)
                     bax_snprintf(buf, (size_t)cap, "%d=%d", c->wave_cursor,
                                  edit_inst_get(s, (size_t)idx, IP_WAVE_SAMPLE, c->wave_cursor));
                 else if (k == 1 && wi) bax_snprintf(buf, (size_t)cap, "%d%%", wi->wave_volume);
-                else if (k == 2) inst_name_value(c, idx, buf, cap);
-                else length_value(c, idx, buf, cap);
+                else if (k == 2) {
+                    int p = edit_wave_preset_match(s, (size_t)idx);
+                    bax_snprintf(buf, (size_t)cap, "%s", p >= 0 ? edit_wave_preset_names[p] : "CUSTOM");
+                }
             } else if (k == 0) primary_value(c, idx, buf, cap);
-            else if (k == 1) vol_value(c, idx, buf, cap);
-            else if (k == 2) inst_name_value(c, idx, buf, cap);
-            else length_value(c, idx, buf, cap);
+            else if (k == 1) level_value(c, idx, buf, cap);
+            else if (k == 2) {
+                int v = edit_inst_get(s, (size_t)idx, IP_ENV_PERIOD, 0);
+                bax_snprintf(buf, (size_t)cap, "%d", v < 0 ? 0 : v);
+            } else if (composer_voice(c) == BAX_VOICE_NOISE) length_value(c, idx, buf, cap);
             break;
         case PG_MIX: {
             int v, m;
@@ -316,10 +355,20 @@ void screens_knob_value(const composer_t *c, int k, char *buf, int cap) {
             const bax_instrument_t *in = inst_at(c, idx);
             if (k == 3) {
                 buf[0] = '\0';
+            } else if (in && in->type == BAX_VOICE_PULSE1 && c->env_sweep) {
+                if (k == 0) bax_snprintf(buf, (size_t)cap, "%d", edit_inst_get(s, (size_t)idx, IP_SWEEP_TIME, 0));
+                else if (k == 1) {
+                    int on = edit_inst_get(s, (size_t)idx, IP_SWEEP_PRESENT, 0) > 0;
+                    int dir = edit_inst_get(s, (size_t)idx, IP_SWEEP_DIR, 0);
+                    bax_snprintf(buf, (size_t)cap, "%s", !on ? "OFF" : (dir == BAX_SWEEP_DIR_UP ? "UP" : "DOWN"));
+                } else bax_snprintf(buf, (size_t)cap, "%d", edit_inst_get(s, (size_t)idx, IP_SWEEP_SHIFT, 0));
             } else if (in && in->type == BAX_VOICE_WAVE) {
                 if (k == 0) bax_snprintf(buf, (size_t)cap, "%d=%d", c->wave_cursor, edit_inst_get(s, (size_t)idx, IP_WAVE_SAMPLE, c->wave_cursor));
                 else if (k == 1) bax_snprintf(buf, (size_t)cap, "%d%%", in->wave_volume);
-                else bax_snprintf(buf, (size_t)cap, "%s", edit_wave_preset_names[c->wave_preset % EDIT_WAVE_PRESETS]);
+                else {
+                    int p = edit_wave_preset_match(s, (size_t)idx);
+                    bax_snprintf(buf, (size_t)cap, "%s", p >= 0 ? edit_wave_preset_names[p] : "CUSTOM");
+                }
             } else if (in && (in->type != BAX_VOICE_UNKNOWN)) {
                 int v;
                 if (k == 0) {
@@ -462,15 +511,43 @@ static void draw_env_graph(const composer_t *c, grid_t *g, int row, const bax_in
     }
 }
 
-static void draw_wave_graph(const composer_t *c, grid_t *g, int row, const bax_instrument_t *in, int cursor) {
+static void draw_wave_graph(grid_t *g, int row, const bax_instrument_t *in, int cursor, int bright) {
     char hdr[GRID_COLS + 1];
-    bax_snprintf(hdr, sizeof(hdr), "WAVE 32 (%d-%d)", c->wave_scroll, c->wave_scroll + 15);
+    int n = (int)in->wave.count;
+    int cur = cursor >= 0 ? cursor : 0;
+    int start = 0;
+    if (n < 1 || n > BAX_MAX_WAVE_SAMPLES) n = BAX_MAX_WAVE_SAMPLES;
+    if (cur > n - 1) cur = n - 1;
+    /* The legacy preview still shows 16 cells; follow the cursor's 16-sample block. */
+    if (bright) {
+        int end;
+        start = (cur / WAVE_SAMPLES_PER_PAGE) * WAVE_SAMPLES_PER_PAGE;
+        end = start + WAVE_SAMPLES_PER_PAGE - 1;
+        if (end > n - 1) end = n - 1;
+        bax_snprintf(hdr, sizeof(hdr), "WAVE %d (%d-%d)", n, start, end);
+    } else {
+        bax_snprintf(hdr, sizeof(hdr), "WAVE %d", n);
+    }
     grid_field(g, 0, row - 1, GRID_COLS, hdr, A_GREY);
     for (int i = 0; i < 16; i++) {
-        int si = c->wave_scroll + i;
-        int v = si < (int)in->wave.count ? in->wave.samples[si] : 0;
-        uint8_t attr = (cursor >= 0 && si == cursor) ? A_TOAST : A_VALUE;
+        int si = start + i;
+        int v = si < n ? in->wave.samples[si] : 0;
+        uint8_t attr = (cursor >= 0 && si == cursor) ? (bright ? A_TOAST : A_DIM) : A_VALUE;
         draw_level_cells(g, 4 + i, row, clampi(v, 0, 15), attr);
+    }
+}
+
+/* Sweep view in the legacy preview: a rising/falling line (or OFF). */
+static void draw_sweep_graph(grid_t *g, int row, const composer_t *c) {
+    int on = edit_inst_get(c->song, (size_t)c->inst, IP_SWEEP_PRESENT, 0) > 0;
+    int dir = edit_inst_get(c->song, (size_t)c->inst, IP_SWEEP_DIR, 0);
+    int shift = edit_inst_get(c->song, (size_t)c->inst, IP_SWEEP_SHIFT, 0);
+    int start = 8;
+    int end = start + (dir == BAX_SWEEP_DIR_UP ? 1 : -1) * (shift > 0 ? shift : 3);
+    grid_field(g, 0, row - 1, GRID_COLS, on ? "SWEEP" : "SWEEP OFF", A_GREY);
+    for (int col = 0; col < GRID_COLS; col++) {
+        int lv = on ? start + ((end - start) * col) / (GRID_COLS - 1) : start;
+        draw_level_cells(g, col, row, clampi(lv, 0, 15), A_VALUE);
     }
 }
 
@@ -731,48 +808,24 @@ static void draw_sequence(const composer_t *c, grid_t *g) {
 }
 
 static void draw_instrument(const composer_t *c, grid_t *g, int env_page) {
-    const bax_song_t *s = c->song;
     const bax_instrument_t *in = inst_at(c, c->inst);
     char buf[40];
     if (!in) {
         grid_field(g, 0, 2, GRID_COLS, "NO INSTRUMENT", A_WARN);
         return;
     }
-    bax_snprintf(buf, sizeof(buf), "%d/%d %s", c->inst + 1, (int)s->instrument_count, in->name);
+    instrument_header(c, in, buf, sizeof(buf));
     grid_field(g, 0, 1, 16, buf, A_TEXT);
     grid_field_right(g, 16, 1, 8, voice_name(in->type), A_GREY);
 
-    char v[16];
-    int row = 3;
-    if (in->type == BAX_VOICE_PULSE1 || in->type == BAX_VOICE_PULSE2) {
-        fmt_duty(in->duty_x1000, v, sizeof(v));
-        grid_text(g, 0, row, "DUTY", A_GREY);
-        grid_field_right(g, 8, row++, 6, v, A_VALUE);
-    } else if (in->type == BAX_VOICE_NOISE) {
-        bax_snprintf(v, sizeof(v), "%d", in->noise_width ? in->noise_width : 15);
-        grid_text(g, 0, row, "WIDTH", A_GREY);
-        grid_field_right(g, 8, row++, 6, v, A_VALUE);
-    } else if (in->type == BAX_VOICE_WAVE) {
-        bax_snprintf(v, sizeof(v), "%d%%", in->wave_volume);
-        grid_text(g, 0, row, "WAVE VOL", A_GREY);
-        grid_field_right(g, 8, row++, 6, v, A_VALUE);
+    int row = 9;
+    if (in->type == BAX_VOICE_WAVE) {
+        draw_wave_graph(g, row + 1, in, c->wave_cursor, env_page);
+    } else if (env_page && in->type == BAX_VOICE_PULSE1 && c->env_sweep) {
+        draw_sweep_graph(g, row + 1, c);
+    } else {
+        draw_env_graph(c, g, row + 1, in);
     }
-    vol_value(c, c->inst, v, sizeof(v));
-    grid_text(g, 0, row, "VOLUME", A_GREY);
-    grid_field_right(g, 8, row++, 6, v, A_VALUE);
-    length_value(c, c->inst, v, sizeof(v));
-    grid_text(g, 0, row, "LENGTH", A_GREY);
-    grid_field_right(g, 8, row++, 6, v, A_VALUE);
-    if (in->type != BAX_VOICE_WAVE) {
-        int lv = edit_inst_get(s, (size_t)c->inst, IP_ENV_LEVEL, 0);
-        int dr = edit_inst_get(s, (size_t)c->inst, IP_ENV_DIR, 0);
-        int pe = edit_inst_get(s, (size_t)c->inst, IP_ENV_PERIOD, 0);
-        bax_snprintf(buf, sizeof(buf), "ENV %d %s %d", lv, env_dir_name(dr), pe);
-        grid_text(g, 0, row++, buf, A_GREY);
-    }
-    row = 9;
-    if (in->type == BAX_VOICE_WAVE) draw_wave_graph(c, g, row + 1, in, env_page ? c->wave_cursor : -1);
-    else draw_env_graph(c, g, row + 1, in);
     if (env_page && in->type == BAX_VOICE_WAVE) {
         grid_field(g, 0, 13, GRID_COLS, "CURSOR PICKS A SAMPLE", A_DIM);
     }
@@ -950,7 +1003,7 @@ static void draw_help(const composer_t *c, grid_t *g, uint32_t now_ms) {
     uint32_t held = now_ms - c->nav.home_down_at;
     int card = (int)((held / HELP_CARD_PAGE_MS) % (uint32_t)(cards ? cards : 1));
     char title[24];
-    bax_snprintf(title, sizeof(title), "HELP: %s", nav_page_name(page));
+    bax_snprintf(title, sizeof(title), "HELP: %s", screen_page_title(c));
     grid_fill(g, 0, 0, GRID_COLS, ' ', A_TITLE);
     grid_field(g, 0, 0, GRID_COLS, title, A_TITLE);
     for (int r = 0; r < HELP_LINES_PER_CARD; r++) {
@@ -973,7 +1026,7 @@ void screens_render(const composer_t *c, grid_t *g, uint32_t now_ms) {
         return;
     }
     page_t page = composer_page(c);
-    draw_title(c, g, nav_page_name(page));
+    draw_title(c, g, screen_page_title(c));
     switch (page) {
         case PG_SONG: draw_song(c, g); break;
         case PG_PATTERN: draw_pattern(c, g); break;
@@ -1026,6 +1079,10 @@ static const char *cv_knob_label(const composer_t *c, int k) {
     if (page == PG_PATTERN && c->edit_down) {
         if (k == 2) return "RENAME";
         if (k == 3) return "INSTRUMENT";
+    }
+    if (page == PG_INSTRUMENT && c->edit_down) {
+        if (k == 2) return "RENAME";
+        if (k == 3) return "DELETE";
     }
     return ctl_knob_label(page, k, &ctx);
 }
@@ -1569,112 +1626,209 @@ static void cv_pattern(canvas_t *cv, const composer_t *c) {
 /* Instrument screen (canvas)                                              */
 /* ------------------------------------------------------------------------ */
 
-/* Instrument / envelope graph (feature 015). The canvas renderer used to draw a
- * fixed polyline here, so every instrument looked the same and the wave page had
- * nothing to edit; this draws the real data:
- *   - wave voice: the 32 samples one 16-sample window at a time, with the cursor
- *     bar outlined on the envelope page (K1 edits it, CURSOR/PAGE move);
- *   - pulse/noise: the hardware envelope (level, direction) as a ramp. */
-static void cv_inst_graph(canvas_t *cv, const composer_t *c, const bax_instrument_t *in) {
-    int gx = 4, gy = CV_BODY_Y + 22, gw = CANVAS_W - 8, gh = 64;
-    char hdr[32];
-    canvas_stroke_rect(cv, gx, gy, gw, gh, cvcol(C_DIM));
+/* One phase tab above the graph: filled = the view on screen, outline = the
+ * other view that SEL switches to. */
+static void cv_phase_tab(canvas_t *cv, int x, int y, const char *text, int active) {
+    int w = (int)strlen(text) * 12 + 8;
+    canvas_fill_rect(cv, x, y, w, 17, cvcol(active ? C_ACCENT : C_BLACK));
+    canvas_stroke_rect(cv, x, y, w, 17, cvcol(active ? C_ACCENT : C_DIM));
+    canvas_text_header(cv, x + 4, y + 1, text, cvcol(active ? C_BLACK : C_GREY));
+}
+
+/* Instrument graph header, drawn big so it is readable on the panel. It names
+ * what the box IS: the envelope, a wave, or the hardware SWEEP. On Pulse 1's
+ * ENV page it is a two-tab phase indicator (ENVELOPE / SWEEP) instead of a
+ * number, because the instrument header already shows `P1/2`. */
+static void cv_graph_title(canvas_t *cv, const composer_t *c, const bax_instrument_t *in,
+                           int gx, int title_y, int env_page, int sweep_view) {
+    char buf[40];
+    int n, cur;
+    if (env_page && in->type == BAX_VOICE_PULSE1) {
+        int x = gx + 1;
+        cv_phase_tab(cv, x, title_y, "ENVELOPE", !sweep_view);
+        x += (int)strlen("ENVELOPE") * 12 + 12;
+        cv_phase_tab(cv, x, title_y, "SWEEP", sweep_view);
+        return;
+    }
     if (in->type == BAX_VOICE_WAVE) {
-        int n = (int)in->wave.count;
-        int bw, i;
+        n = (int)in->wave.count;
         if (n < 1) n = 1;
         if (n > BAX_MAX_WAVE_SAMPLES) n = BAX_MAX_WAVE_SAMPLES;
-        bw = (gw - 2) / n;
-        if (bw < 2) bw = 2;
-        bax_snprintf(hdr, sizeof(hdr), "WAVE %d", n);
-        canvas_text_small(cv, gx + 1, gy - 10, hdr, cvcol(C_GREY));
-        for (i = 0; i < n; i++) {
-            int v = (int)in->wave.samples[i];
-            int h = (clampi(v, 0, 15) * (gh - 8)) / 15 + 2;
-            int x = gx + 1 + i * bw;
-            int sel = i == c->wave_cursor; /* both pages edit the samples */
-            canvas_fill_rect(cv, x, gy + gh - 1 - h, bw - 1, h,
-                             cvcol(sel ? C_YELLOW : C_ACCENT));
-            if (sel) canvas_stroke_rect(cv, x - 1, gy + 1, bw + 1, gh - 2, cvcol(C_WHITE));
-        }
-        canvas_text_small(cv, gx + 1, gy + gh + 3, "K1 SAMPLE  CURSOR MOVE  PAGE WINDOW",
-                          cvcol(C_WHITE));
-    } else if (in->type == BAX_VOICE_PULSE1 || in->type == BAX_VOICE_PULSE2) {
-        /* Pulse: the duty square, so turning K1 changes what is drawn. */
-        char duty[8];
-        int period = (gw - 4) / 4;
-        int hi_y = gy + 8, lo_y = gy + gh - 8;
-        int high = (period * clampi(in->duty_x1000, 5000, 95000)) / 100000;
-        int i;
-        fmt_duty(in->duty_x1000, duty, sizeof(duty));
-        bax_snprintf(hdr, sizeof(hdr), "DUTY %s", duty);
-        canvas_text_small(cv, gx + 1, gy - 10, hdr, cvcol(C_GREY));
-        if (high < 1) high = 1;
-        if (high > period - 1) high = period - 1;
-        for (i = 0; i < 4; i++) {
-            int x = gx + 2 + i * period;
-            canvas_fill_rect(cv, x, hi_y, high, 2, cvcol(C_ACCENT));
-            canvas_fill_rect(cv, x + high, hi_y, 1, lo_y - hi_y, cvcol(C_ACCENT));
-            canvas_fill_rect(cv, x + high, lo_y, period - high, 2, cvcol(C_ACCENT));
-            canvas_fill_rect(cv, x + period, hi_y, 1, lo_y - hi_y, cvcol(C_ACCENT));
+        cur = (int)c->wave_cursor;
+        if (cur > n - 1) cur = n - 1;
+        if (env_page) {
+            int start = (cur / WAVE_SAMPLES_PER_PAGE) * WAVE_SAMPLES_PER_PAGE;
+            int end = start + WAVE_SAMPLES_PER_PAGE - 1;
+            if (end > n - 1) end = n - 1;
+            bax_snprintf(buf, sizeof(buf), "WAVE %d (%d-%d)", n, start, end);
+        } else {
+            bax_snprintf(buf, sizeof(buf), "WAVE %d", n);
         }
     } else {
-        int16_t pts[34];
-        int lv = edit_inst_get(c->song, (size_t)c->inst, IP_ENV_LEVEL, 0);
-        int dr = edit_inst_get(c->song, (size_t)c->inst, IP_ENV_DIR, 0);
-        int pe = edit_inst_get(c->song, (size_t)c->inst, IP_ENV_PERIOD, 0);
-        int step = dr == BAX_ENV_DIR_UP ? 1 : (dr == BAX_ENV_DIR_FLAT ? 0 : -1);
-        int i;
-        bax_snprintf(hdr, sizeof(hdr), "ENV %d %s %d", lv, env_dir_name(dr), pe);
-        canvas_text_small(cv, gx + 1, gy - 10, hdr, cvcol(C_GREY));
-        for (i = 0; i <= 16; i++) {
-            int l = clampi(lv + step * i, 0, 15);
-            pts[i * 2] = (int16_t)(gx + 2 + (i * (gw - 4)) / 16);
-            pts[i * 2 + 1] = (int16_t)(gy + gh - 4 - (l * (gh - 10)) / 15);
-        }
-        canvas_polyline(cv, 34, pts, cvcol(C_ACCENT));
+        bax_snprintf(buf, sizeof(buf), "ENVELOPE");
+    }
+    canvas_text_header(cv, gx + 1, title_y, buf, cvcol(C_ACCENT));
+}
+
+/* A single contextual footer under the graph. The K1-K4 strip already explains
+ * what each knob does; this line says which screen to go to for WHAT the graph
+ * is about, and that all edits here are live — it never repeats knob labels. */
+static const char *cv_inst_footer(const composer_t *c, int env_page, int voice, int sweep_view) {
+    (void)c;
+    if (sweep_view) return "SEL: ENVELOPE  HOME: BACK";
+    if (env_page) {
+        if (voice == BAX_VOICE_PULSE1) return "SEL: SWEEP";
+        return "EDITS ARE LIVE";
+    }
+    if (voice == BAX_VOICE_WAVE) return "ENV: WAVE";
+    if (voice == BAX_VOICE_PULSE1) return "ENV: ENVELOPE  SEL: SWEEP";
+    return "ENV: ENVELOPE";
+}
+
+static void cv_wave_graph(canvas_t *cv, const composer_t *c, const bax_instrument_t *in,
+                          int gx, int gy, int gw, int gh, int cursor_mode) {
+    int n = (int)in->wave.count;
+    int cur = (int)c->wave_cursor;
+    int bw, i;
+    if (n < 1) n = 1;
+    if (n > BAX_MAX_WAVE_SAMPLES) n = BAX_MAX_WAVE_SAMPLES;
+    if (cur > n - 1) cur = n - 1;
+    bw = (gw - 2) / n;
+    if (bw < 2) bw = 2;
+    for (i = 0; i < n; i++) {
+        int v = (int)in->wave.samples[i];
+        int h = (clampi(v, 0, 15) * (gh - 8)) / 15 + 2;
+        int x = gx + 1 + i * bw;
+        int sel = cursor_mode != 0 && i == cur;
+        canvas_fill_rect(cv, x, gy + gh - 1 - h, bw - 1, h,
+                         cvcol(cursor_mode == 1 && sel ? C_YELLOW : C_ACCENT));
+        if (sel) canvas_stroke_rect(cv, x - 1, gy + 1, bw + 1, gh - 2,
+                                    cvcol(cursor_mode == 1 ? C_WHITE : C_GREY));
     }
 }
 
+/* Pulse timbre rail: the four hardware duty stops, current one bright. */
+static void cv_duty_rail(canvas_t *cv, const bax_instrument_t *in,
+                         int gx, int gy, int gw, int gh) {
+    int duty = in->duty_x1000 > 0 ? (int)in->duty_x1000 : 50000;
+    int y = gy + gh - 6;
+    int i;
+    canvas_fill_rect(cv, gx + 2, y, gw - 4, 1, cvcol(C_DIM));
+    for (i = 0; i < EDIT_DUTY_COUNT; i++) {
+        int x = gx + 1 + ((gw - 2) * edit_duty_values[i]) / 100000;
+        int cur = duty == edit_duty_values[i];
+        canvas_fill_rect(cv, x, y - 2, 2, 5, cvcol(cur ? C_YELLOW : C_DIM));
+    }
+}
+
+/* Noise timbre rail: the two hardware widths (7 metallic, 15 white). */
+static void cv_width_rail(canvas_t *cv, const bax_instrument_t *in,
+                          int gx, int gy, int gw, int gh) {
+    int width = in->noise_width == 7 ? 7 : 15;
+    int y = gy + gh - 6;
+    int x7 = gx + 1 + (gw - 2) / 4;
+    int x15 = gx + 1 + ((gw - 2) * 3) / 4;
+    canvas_fill_rect(cv, gx + 2, y, gw - 4, 1, cvcol(C_DIM));
+    canvas_fill_rect(cv, x7, y - 2, 2, 5, cvcol(width == 7 ? C_YELLOW : C_DIM));
+    canvas_fill_rect(cv, x15, y - 2, 2, 5, cvcol(width == 15 ? C_YELLOW : C_DIM));
+}
+
+/* Envelope preview/editor for pulse/noise (the same shape on both pages). */
+static void cv_env_graph(canvas_t *cv, const composer_t *c,
+                         int gx, int gy, int gw, int gh) {
+    int16_t pts[34];
+    int lv = edit_inst_get(c->song, (size_t)c->inst, IP_ENV_LEVEL, 0);
+    int dr = edit_inst_get(c->song, (size_t)c->inst, IP_ENV_DIR, 0);
+    int step = dr == BAX_ENV_DIR_UP ? 1 : (dr == BAX_ENV_DIR_FLAT ? 0 : -1);
+    int i;
+    for (i = 0; i <= 16; i++) {
+        int l = clampi(lv + step * i, 0, 15);
+        pts[i * 2] = (int16_t)(gx + 2 + (i * (gw - 4)) / 16);
+        pts[i * 2 + 1] = (int16_t)(gy + gh - 12 - (l * (gh - 20)) / 15);
+    }
+    canvas_polyline(cv, 34, pts, cvcol(C_ACCENT));
+}
+
+/* Sweep view (ENV on Pulse 1): pitch over time as a hardware sweep — a stepped
+ * ladder (not an amplitude envelope), so it cannot be mistaken for one. */
+static void cv_sweep_graph(canvas_t *cv, const composer_t *c,
+                           int gx, int gy, int gw, int gh) {
+    int on = edit_inst_get(c->song, (size_t)c->inst, IP_SWEEP_PRESENT, 0) > 0;
+    int dir = edit_inst_get(c->song, (size_t)c->inst, IP_SWEEP_DIR, 0);
+    int shift = edit_inst_get(c->song, (size_t)c->inst, IP_SWEEP_SHIFT, 0);
+    int mid = gy + gh / 2;
+    int amp = (gh - 26) / 2;
+    int delta = shift > 0 ? (amp * shift) / 7 : (amp * 2) / 3;
+    int i;
+    canvas_fill_rect(cv, gx + 2, mid, gw - 4, 1, cvcol(C_DIM));
+    if (!on) {
+        canvas_text(cv, gx + 6, mid - 6, "OFF", cvcol(C_GREY));
+        return;
+    }
+    /* Eight discrete sweep intervals: a flat segment then a vertical jump, the
+     * shape a channel 1 frequency register actually produces. */
+    for (i = 0; i < 8; i++) {
+        int x0 = gx + 2 + (i * (gw - 4)) / 8;
+        int x1 = gx + 2 + ((i + 1) * (gw - 4)) / 8;
+        int d0 = (delta * i) / 8;
+        int d1 = (delta * (i + 1)) / 8;
+        int y0 = mid + (dir == BAX_SWEEP_DIR_UP ? -d0 : d0);
+        int y1 = mid + (dir == BAX_SWEEP_DIR_UP ? -d1 : d1);
+        int top = y1 < y0 ? y1 : y0;
+        int bot = y1 < y0 ? y0 : y1;
+        canvas_fill_rect(cv, x0, y1, x1 - x0, 2, cvcol(C_YELLOW));
+        if (i > 0 && bot - top > 0)
+            canvas_fill_rect(cv, x0, top, 2, bot - top, cvcol(C_ACCENT));
+    }
+}
+
+static void cv_inst_graph(canvas_t *cv, const composer_t *c, const bax_instrument_t *in) {
+    const int gx = 4;
+    const int gy = CV_BODY_Y + 50, gw = CANVAS_W - 8, gh = 66;
+    const int title_y = CV_BODY_Y + 32;
+    const int footer_y = gy + gh + 4;
+    int env_page = composer_page(c) == PG_ENV;
+    int sweep_view = env_page && in->type == BAX_VOICE_PULSE1 && c->env_sweep;
+    canvas_stroke_rect(cv, gx, gy, gw, gh, cvcol(C_DIM));
+    if (in->type == BAX_VOICE_WAVE) {
+        cv_wave_graph(cv, c, in, gx, gy, gw, gh, env_page ? 1 : 2);
+    } else if (sweep_view) {
+        cv_sweep_graph(cv, c, gx, gy, gw, gh);
+    } else {
+        cv_env_graph(cv, c, gx, gy, gw, gh);
+        if (in->type == BAX_VOICE_NOISE) cv_width_rail(cv, in, gx, gy, gw, gh);
+        else cv_duty_rail(cv, in, gx, gy, gw, gh);
+    }
+    cv_graph_title(cv, c, in, gx, title_y, env_page, sweep_view);
+    canvas_text_header_small(cv, gx + 1, footer_y,
+                             cv_inst_footer(c, env_page, in->type, sweep_view),
+                             cvcol(C_WHITE));
+}
+
 static void cv_instrument(canvas_t *cv, const composer_t *c) {
-    const bax_song_t *s = c->song;
     const bax_instrument_t *in = inst_at(c, c->inst);
     char buf[40];
     if (!in) {
         canvas_text(cv, 4, CV_BODY_Y + 4, "NO INSTRUMENT", cvcol(C_ORANGE));
         return;
     }
-    bax_snprintf(buf, sizeof(buf), "%d/%d %s", c->inst + 1, (int)s->instrument_count, in->name);
-    canvas_text(cv, 4, CV_BODY_Y + 2, buf, cvcol(C_WHITE));
-    canvas_text(cv, 150, CV_BODY_Y + 2, voice_name(in->type), cvcol(C_DIM));
+    instrument_header(c, in, buf, sizeof(buf));
+    {
+        const char *voice = voice_name(in->type);
+        int vw = (int)strlen(voice) * 8; /* normal font pitch */
+        int vx = CANVAS_W - 4 - vw;
+        int hw = vx - 8 - 4;
+        int hc = hw / 8;
+        if (hc > 2 && (int)strlen(buf) > hc) {
+            buf[hc - 2] = '.';
+            buf[hc - 1] = '.';
+            buf[hc] = '\0';
+        }
+        cv_text_fit(cv, 4, CV_BODY_Y + 2, hw, buf, cvcol(C_WHITE), 2);
+        canvas_text(cv, vx, CV_BODY_Y + 2, voice, cvcol(C_DIM));
+    }
 
     cv_inst_graph(cv, c, in);
-
-    char v[16];
-    int row = CV_BODY_Y + 102; /* below the 64 px graph (+ its 16 px header) */
-    if (in->type == BAX_VOICE_PULSE1 || in->type == BAX_VOICE_PULSE2) {
-        fmt_duty(in->duty_x1000, v, sizeof(v));
-        canvas_text(cv, 4, row, "DUTY", cvcol(C_GREY));
-        canvas_text(cv, 120, row, v, cvcol(C_WHITE));
-        row += 14;
-    } else if (in->type == BAX_VOICE_WAVE) {
-        bax_snprintf(v, sizeof(v), "%d%%", in->wave_volume);
-        canvas_text(cv, 4, row, "WAVE", cvcol(C_GREY));
-        canvas_text(cv, 120, row, v, cvcol(C_WHITE));
-        row += 14;
-    } else if (in->type == BAX_VOICE_NOISE) {
-        bax_snprintf(v, sizeof(v), "%d", in->noise_width ? in->noise_width : 15);
-        canvas_text(cv, 4, row, "WIDTH", cvcol(C_GREY));
-        canvas_text(cv, 120, row, v, cvcol(C_WHITE));
-        row += 14;
-    }
-    vol_value(c, c->inst, v, sizeof(v));
-    canvas_text(cv, 4, row, "VOLUME", cvcol(C_GREY));
-    canvas_text(cv, 120, row, v, cvcol(C_WHITE));
-    row += 14;
-    length_value(c, c->inst, v, sizeof(v));
-    canvas_text(cv, 4, row, "LENGTH", cvcol(C_GREY));
-    canvas_text(cv, 120, row, v, cvcol(C_WHITE));
 }
 
 /* ------------------------------------------------------------------------ */
@@ -1804,7 +1958,7 @@ static void cv_help(canvas_t *cv, const composer_t *c) {
     char title[24];
     int y;
     int slot;
-    bax_snprintf(title, sizeof(title), "HELP: %s", nav_page_name(page));
+    bax_snprintf(title, sizeof(title), "HELP: %s", screen_page_title(c));
     canvas_text(cv, 4, CV_BODY_Y + 2, title, cvcol(C_YELLOW));
 
     y = CV_BODY_Y + 18;
@@ -1840,6 +1994,13 @@ static void cv_help(canvas_t *cv, const composer_t *c) {
                 return;
             case PG_SONG:     hint = "K1 PAST LAST: NEW SEC  K3: TILE  EDIT+K3: PAT/+"; break;
             case PG_SEQUENCE: hint = "SELECT: ADD TILE"; break;
+            case PG_INSTRUMENT:
+                canvas_text_small(cv, 4, hy, "EDIT+K3 RENAME  EDIT+K4 DELETE  EDIT+SEL NEW", cvcol(C_WHITE));
+                if (composer_voice(c) == BAX_VOICE_WAVE)
+                    canvas_text_small(cv, 4, hy + 20, "EDIT+CURSOR MOVES SAMPLE", cvcol(C_WHITE));
+                else
+                    canvas_text_small(cv, 4, hy + 20, "CURSOR PAST LAST: NEW INSTRUMENT", cvcol(C_WHITE));
+                return;
             default: break;
         }
         if (hint[0]) canvas_text_small(cv, 4, hy + 20, hint, cvcol(C_WHITE));
@@ -1853,7 +2014,11 @@ static void cv_help(canvas_t *cv, const composer_t *c) {
 /* A dialog card centred in the body: black card, yellow border, the question,
  * and the two buttons that answer it. */
 static void cv_modal(canvas_t *cv, const composer_t *c) {
-    int x = 12, y = CV_BODY_Y + 34, w = CANVAS_W - 24, h = 86;
+    int modal = composer_modal(c);
+    int x = 12, w = CANVAS_W - 24;
+    int h = (modal == COMPOSER_MODAL_NEW_INSTRUMENT) ? 104 : 86;
+    int y = CV_BODY_Y + (modal == COMPOSER_MODAL_NEW_INSTRUMENT
+                         ? (CV_BODY_H - h) / 2 : 34);
     int tx = x + 6;
     char buf[64];
     canvas_fill_rect(cv, x, y, w, h, cvcol(C_BLACK));
@@ -1902,11 +2067,70 @@ static void cv_modal(canvas_t *cv, const composer_t *c) {
         return;
     }
 
+    if (composer_modal(c) == COMPOSER_MODAL_PICK_WAVE) {
+        int n = EDIT_WAVE_PRESETS;
+        int pick = (int)c->modal_caret < n ? (int)c->modal_caret : 0;
+        int first = pick > 2 ? pick - 2 : 0;
+        int shown = 0, i;
+        canvas_text(cv, tx, y + 4, "PICK WAVE", cvcol(C_YELLOW));
+        for (i = first; i < n && shown < 3; i++, shown++) {
+            int ry = y + 16 + shown * 12;
+            if (i == pick) canvas_fill_rect(cv, tx - 3, ry - 2, w - 10, 12, cvcol(C_CH3));
+            canvas_text_small(cv, tx, ry, edit_wave_preset_names[i],
+                              i == pick ? cvcol(C_BLACK) : cvcol(C_WHITE));
+        }
+        /* Mini preview of the highlighted preset (32 samples). */
+        for (i = 0; i < 32; i++) {
+            int v = (int)edit_wave_preset_sample(pick, i);
+            int h = 1 + (v * 12) / 15;
+            canvas_fill_rect(cv, tx + i * 6, y + 66 - h, 5, h, cvcol(C_ACCENT));
+        }
+        canvas_text_small(cv, tx, y + 72, "CURSOR/PAGE PICK  SEL OK  HOME NO", cvcol(C_GREY));
+        return;
+    }
+
+    if (composer_modal(c) == COMPOSER_MODAL_CONFIRM_WAVE) {
+        int pick = (int)c->modal_pick < EDIT_WAVE_PRESETS ? (int)c->modal_pick : 0;
+        canvas_text(cv, tx, y + 6, "REPLACE WAVE?", cvcol(C_YELLOW));
+        canvas_text(cv, tx, y + 24, edit_wave_preset_names[pick], cvcol(C_WHITE));
+        canvas_text_small(cv, tx, y + 40, "CURRENT EDITS WILL BE LOST", cvcol(C_ORANGE));
+        canvas_text_small(cv, tx, y + 66, "SEL REPLACE   HOME KEEP", cvcol(C_WHITE));
+        return;
+    }
+
+    if (composer_modal(c) == COMPOSER_MODAL_NEW_INSTRUMENT) {
+        static const char *const types[4] = { "PULSE 1", "PULSE 2", "WAVE", "NOISE" };
+        int pick = (int)c->modal_caret < 4 ? (int)c->modal_caret : 0;
+        int i;
+        canvas_text(cv, tx, y + 4, "NEW INSTRUMENT", cvcol(C_YELLOW));
+        for (i = 0; i < 4; i++) {
+            int ry = y + 22 + i * 14;
+            canvas_fill_rect(cv, tx - 3, ry - 2, w - 10, 12,
+                             cvcol(i == pick ? C_CH3 : C_BLACK));
+            canvas_text_small(cv, tx, ry, types[i],
+                              i == pick ? cvcol(C_BLACK) : cvcol(C_WHITE));
+        }
+        canvas_text_small(cv, tx, y + 82, "CURSOR/PAGE PICK  SEL CREATE  HOME NO", cvcol(C_GREY));
+        return;
+    }
+
+    if (composer_modal(c) == COMPOSER_MODAL_DELETE_INSTRUMENT) {
+        const bax_instrument_t *in = inst_at(c, c->inst);
+        canvas_text(cv, tx, y + 6, "DELETE INSTRUMENT?", cvcol(C_ORANGE));
+        canvas_text(cv, tx, y + 26, in ? in->name : "?", cvcol(C_WHITE));
+        canvas_text_small(cv, tx, y + 46, "NOT REFERENCED - REMOVES IT", cvcol(C_GREY));
+        canvas_text(cv, tx, y + 60, "SEL = DELETE", cvcol(C_RED));
+        canvas_text(cv, tx + 104, y + 60, "HOME = KEEP", cvcol(C_GREY));
+        return;
+    }
+
     {
         const char *name = composer_modal_text(c);
         int caret = composer_modal_caret(c);
-        canvas_text(cv, tx, y + 6, c->rename_section ? "RENAME SECTION" : "RENAME PATTERN",
-                    cvcol(C_YELLOW));
+        const char *rtype = c->rename_inst ? "INSTRUMENT" : (c->rename_section ? "SECTION" : "PATTERN");
+        canvas_text(cv, tx, y + 6, rtype, cvcol(C_YELLOW));
+        bax_snprintf(buf, sizeof(buf), "RENAME %s", rtype);
+        canvas_text(cv, tx, y + 6, buf, cvcol(C_YELLOW));
         canvas_text(cv, tx, y + 26, name, cvcol(C_WHITE));
         if (caret >= 0) canvas_stroke_rect(cv, tx + caret * 8 - 1, y + 24, 9, 12, cvcol(C_ACCENT));
         canvas_text_small(cv, tx, y + 46, "LETTERS DIGITS _", cvcol(C_GREY));
@@ -1941,7 +2165,7 @@ void screens_render_canvas(const composer_t *c, canvas_t *cv, uint32_t now_ms) {
 
     if (repaint_title) {
         canvas_fill_rect(cv, 0, 0, CANVAS_W, CV_TITLE_H, cvcol(C_BLACK));
-        cv_title(cv, c, nav_page_name(page));
+        cv_title(cv, c, screen_page_title(c));
     }
     if (repaint_body) {
         canvas_fill_rect(cv, 0, CV_BODY_Y, CANVAS_W, CV_BODY_H, cvcol(C_BLACK));

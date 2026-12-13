@@ -18,8 +18,6 @@
 #include "steps.h"
 #include "bax_libc.h"
 
-#define INSTR_PER_PAGE 8          /* one PAGE click through the instrument list (014) */
-#define WAVE_SAMPLES_PER_PAGE 16  /* the wave editor's drawn window (014) */
 #define OCTAVE_MIN (-3)
 #define OCTAVE_MAX 3
 
@@ -113,6 +111,7 @@ int composer_voice(const composer_t *c) {
 static void composer_ctl_ctx(const composer_t *c, ctl_ctx_t *ctx) {
     ctx->voice = composer_voice(c);
     ctx->structured = song_is_structured(c) ? 1 : 0;
+    ctx->sweep_view = c->env_sweep ? 1 : 0;
 }
 
 uint8_t composer_audible_mask(const composer_t *c) {
@@ -153,6 +152,13 @@ static void clamp_state(composer_t *c) {
     }
     if (c->wave_cursor > 31) c->wave_cursor = 31;
     if (c->wave_scroll > 16) c->wave_scroll = 16;
+    /* The wave cursor belongs to the selected wave: never leave it past the end. */
+    if (c->inst >= 0 && (size_t)c->inst < s->instrument_count) {
+        const bax_instrument_t *in = &s->instruments[c->inst];
+        if (in->type == BAX_VOICE_WAVE && in->wave.count > 0 &&
+            c->wave_cursor >= in->wave.count)
+            c->wave_cursor = (uint8_t)(in->wave.count - 1);
+    }
     if (c->vib_eff >= (int)s->effect_count) c->vib_eff = -1;
     if (c->arp_eff >= (int)s->effect_count) c->arp_eff = -1;
     /* Feature 012: section/form builder state. */
@@ -267,7 +273,15 @@ static void modal_close(composer_t *c) {
     c->modal = COMPOSER_MODAL_NONE;
     c->modal_name[0] = '\0';
     c->modal_caret = 0;
+    c->rename_section = 0;
+    c->rename_inst = 0;
     c->redraw |= CW_ALL;
+}
+
+/* New instrument starts on Pulse 1; CURSOR/PAGE pick the type. */
+static void modal_open_new_instrument(composer_t *c) {
+    c->modal_caret = 0;
+    modal_open(c, COMPOSER_MODAL_NEW_INSTRUMENT);
 }
 
 /* "Create a new pattern?" — SELECT = yes. */
@@ -394,6 +408,7 @@ static void modal_open_rename(composer_t *c) {
     c->modal_name[n] = '\0';
     c->modal_caret = (uint8_t)(n ? n - 1 : 0);
     c->rename_section = 0;
+    c->rename_inst = 0;
     modal_open(c, COMPOSER_MODAL_RENAME);
 }
 
@@ -413,11 +428,42 @@ static void modal_open_section_rename(composer_t *c) {
     c->modal_name[n] = '\0';
     c->modal_caret = (uint8_t)(n ? n - 1 : 0);
     c->rename_section = 1;
+    c->rename_inst = 0;
+    modal_open(c, COMPOSER_MODAL_RENAME);
+}
+
+/* Rename the instrument on screen: EDIT + K3 on the Instrument page. */
+static void modal_open_inst_rename(composer_t *c) {
+    const char *name;
+    size_t n;
+    if (c->inst < 0 || (size_t)c->inst >= c->song->instrument_count) {
+        toast(c, "NO INSTRUMENT");
+        return;
+    }
+    name = c->song->instruments[c->inst].name;
+    n = strlen(name);
+    if (n > COMPOSER_RENAME_MAX) n = COMPOSER_RENAME_MAX;
+    memcpy(c->modal_name, name, n);
+    c->modal_name[n] = '\0';
+    c->modal_caret = (uint8_t)(n ? n - 1 : 0);
+    c->rename_section = 0;
+    c->rename_inst = 1;
     modal_open(c, COMPOSER_MODAL_RENAME);
 }
 
 static void modal_commit_rename(composer_t *c) {
     edit_status_t st;
+    if (c->rename_inst) {
+        st = edit_inst_rename(c->song, (size_t)c->inst, c->modal_name);
+        if (st != EDIT_OK) {
+            toast_status(c, st); /* keep the dialog open so the name can be fixed */
+            return;
+        }
+        modal_close(c);
+        done(c, EDIT_OK);
+        toast(c, "INSTRUMENT RENAMED");
+        return;
+    }
     if (c->rename_section) {
         int sec = cur_section_index(c);
         st = (sec < 0) ? EDIT_RANGE : edit_section_rename(c->song, (size_t)sec, c->modal_name);
@@ -435,6 +481,95 @@ static void modal_commit_rename(composer_t *c) {
     modal_close(c);
     done(c, EDIT_OK);
     toast(c, "PATTERN RENAMED");
+}
+
+/* ---------------------------------------------------------------- */
+/* Wave preset picker (feature 016)                                  */
+/* ---------------------------------------------------------------- */
+
+static void modal_open_pick_wave(composer_t *c) {
+    int p;
+    if (composer_voice(c) != BAX_VOICE_WAVE) {
+        toast(c, "NOT A WAVE INSTRUMENT");
+        return;
+    }
+    p = edit_wave_preset_match(c->song, (size_t)c->inst);
+    c->modal_caret = (uint8_t)(p >= 0 ? p : 0);
+    modal_open(c, COMPOSER_MODAL_PICK_WAVE);
+}
+
+static void modal_choose_wave(composer_t *c) {
+    int pick = (int)c->modal_caret;
+    int cur = edit_wave_preset_match(c->song, (size_t)c->inst);
+    if (pick < 0 || pick >= EDIT_WAVE_PRESETS) return;
+    c->modal = COMPOSER_MODAL_NONE;
+    if (pick == cur) { /* already this wave: nothing to lose, nothing to ask */
+        c->redraw |= CW_ALL;
+        return;
+    }
+    c->modal_pick = (uint8_t)pick;
+    modal_open(c, COMPOSER_MODAL_CONFIRM_WAVE);
+}
+
+static void modal_commit_wave(composer_t *c) {
+    edit_status_t st;
+    c->modal = COMPOSER_MODAL_NONE;
+    c->redraw |= CW_ALL;
+    st = edit_inst_wave_preset(c->song, (size_t)c->inst, c->modal_pick);
+    if (st != EDIT_OK) { toast_status(c, st); return; }
+    clamp_state(c);
+    done(c, EDIT_OK);
+    toast(c, "WAVE REPLACED");
+}
+
+/* ---------------------------------------------------------------- */
+/* New instrument (feature 016)                                      */
+/* ---------------------------------------------------------------- */
+
+static void modal_new_instrument(composer_t *c) {
+    static const bax_voice_type_t types[4] = {
+        BAX_VOICE_PULSE1, BAX_VOICE_PULSE2, BAX_VOICE_WAVE, BAX_VOICE_NOISE
+    };
+    size_t idx = 0;
+    edit_status_t st;
+    int pick = (int)c->modal_caret < 4 ? (int)c->modal_caret : 0;
+    c->modal = COMPOSER_MODAL_NONE;
+    c->redraw |= CW_ALL;
+    st = edit_inst_new_type(c->song, types[pick], &idx);
+    if (st != EDIT_OK) { toast_status(c, st); return; }
+    c->inst = (int16_t)idx;
+    c->env_sweep = 0;
+    clamp_state(c);
+    done(c, EDIT_OK);
+    toast(c, "NEW INSTRUMENT");
+}
+
+/* Delete the selected instrument, but only when nothing references it. */
+static void modal_open_delete_inst(composer_t *c) {
+    if (c->inst < 0 || (size_t)c->inst >= c->song->instrument_count) {
+        toast(c, "NO INSTRUMENT");
+        return;
+    }
+    if (edit_inst_in_use(c->song, (size_t)c->inst) > 0) {
+        toast(c, "INSTRUMENT IS IN USE");
+        return;
+    }
+    modal_open(c, COMPOSER_MODAL_DELETE_INSTRUMENT);
+}
+
+static void modal_delete_inst(composer_t *c) {
+    int idx = c->inst;
+    edit_status_t st;
+    c->modal = COMPOSER_MODAL_NONE;
+    c->redraw |= CW_ALL;
+    st = edit_inst_delete(c->song, (size_t)idx);
+    if (st != EDIT_OK) { toast_status(c, st); return; }
+    if (c->song->instrument_count == 0) c->inst = -1;
+    else if (idx >= (int)c->song->instrument_count) c->inst = (int16_t)(c->song->instrument_count - 1);
+    c->env_sweep = 0;
+    clamp_state(c);
+    done(c, EDIT_OK);
+    toast(c, "INSTRUMENT DELETED");
 }
 
 /* Buttons inside a dialog: SELECT confirms, HOME cancels, everything else is
@@ -455,6 +590,10 @@ static void modal_button(composer_t *c, ctl_button_t b, int pressed) {
     else if (c->modal == COMPOSER_MODAL_NEW_SECTION) modal_new_section(c);
     else if (c->modal == COMPOSER_MODAL_PICK_PATTERN) modal_commit_pick_pattern(c);
     else if (c->modal == COMPOSER_MODAL_RENAME) modal_commit_rename(c);
+    else if (c->modal == COMPOSER_MODAL_PICK_WAVE) modal_choose_wave(c);
+    else if (c->modal == COMPOSER_MODAL_CONFIRM_WAVE) modal_commit_wave(c);
+    else if (c->modal == COMPOSER_MODAL_NEW_INSTRUMENT) modal_new_instrument(c);
+    else if (c->modal == COMPOSER_MODAL_DELETE_INSTRUMENT) modal_delete_inst(c);
 }
 
 /* Encoders inside a dialog. */
@@ -463,6 +602,26 @@ static void modal_encoder(composer_t *c, ctl_encoder_t e, int d) {
         int n = (int)c->song->pattern_count; /* NEW is the entry after the last */
         if (e == ENC_CURSOR || e == ENC_PAGE || e == ENC_K1 || e == ENC_K2) {
             int next = clampi((int)c->modal_caret + d, 0, n);
+            if (next != (int)c->modal_caret) {
+                c->modal_caret = (uint8_t)next;
+                c->redraw |= CW_ALL;
+            }
+        }
+        return;
+    }
+    if (c->modal == COMPOSER_MODAL_PICK_WAVE) {
+        if (e == ENC_CURSOR || e == ENC_PAGE || e == ENC_K1 || e == ENC_K2) {
+            int next = clampi((int)c->modal_caret + d, 0, EDIT_WAVE_PRESETS - 1);
+            if (next != (int)c->modal_caret) {
+                c->modal_caret = (uint8_t)next;
+                c->redraw |= CW_ALL;
+            }
+        }
+        return;
+    }
+    if (c->modal == COMPOSER_MODAL_NEW_INSTRUMENT) {
+        if (e == ENC_CURSOR || e == ENC_PAGE || e == ENC_K1 || e == ENC_K2) {
+            int next = clampi((int)c->modal_caret + d, 0, 3);
             if (next != (int)c->modal_caret) {
                 c->modal_caret = (uint8_t)next;
                 c->redraw |= CW_ALL;
@@ -577,7 +736,7 @@ static void pattern_select_knob(composer_t *c, int d) {
 }
 
 /* How many samples this instrument's wave has: the model allows 16 or 32
- * (feature 016 draws exactly that many, so nothing is hidden in a window). */
+ * (feature 015 draws exactly that many, so nothing is hidden in a window). */
 static int wave_sample_count(const composer_t *c) {
     int i = c->inst;
     if (i >= 0 && (size_t)i < c->song->instrument_count) {
@@ -595,8 +754,9 @@ static void wave_cursor_move(composer_t *c, int d) {
     body(c);
 }
 
-/* PAGE walks the samples by 16 (a fast walk, not a window scroll). */
-static void wave_window_page(composer_t *c, int d) {
+/* PAGE walks the samples by 16 (a fast walk, not a window scroll: the graph
+ * draws the whole wave, feature 015 FR-012). */
+static void wave_page_walk(composer_t *c, int d) {
     int last = wave_sample_count(c) - 1;
     c->wave_cursor = (uint8_t)clampi((int)c->wave_cursor + d * WAVE_SAMPLES_PER_PAGE, 0, last);
     c->wave_scroll = 0;
@@ -609,6 +769,7 @@ static void instrument_select_knob(composer_t *c, int d) {
         return;
     }
     c->inst = (int16_t)clampi((c->inst < 0 ? 0 : c->inst) + d, 0, (int)c->song->instrument_count - 1);
+    c->env_sweep = 0;
     clamp_state(c);
     body(c);
 }
@@ -844,41 +1005,76 @@ static void sequence_knob(composer_t *c, int k, int d) {
     }
 }
 
+/* Instrument page map, the same for every voice (feature 015 follow-up):
+ *   CURSOR = instrument list, PAGE = 8 instruments — the movement encoders.
+ *   K1 = timbre: DUTY (pulse) / WIDTH (noise) / WAVE VOL (wave)
+ *   K2 = level:  VOLUME (pulse/noise) / PRESET picker (wave)
+ *   K3 = LENGTH
+ *   K4 = SWEEP dialog (Pulse 1 only) / unused (the control-table gate reports it).
+ * The wave sample editor lives on ENV only, so selecting a wave instrument can
+ * never silently turn CURSOR/PAGE into sample movement. */
 static void instrument_knob(composer_t *c, int k, int d) {
     int voice = composer_voice(c);
+    if (c->edit_down && k == 2) { modal_open_inst_rename(c); return; } /* EDIT + K3 */
+    if (c->edit_down && k == 3) { modal_open_delete_inst(c); return; } /* EDIT + K4 */
+    if (voice == BAX_VOICE_WAVE) {
+        switch (k) {
+            case 0: inst_adjust(c, IP_WAVE_SAMPLE, c->wave_cursor, d * step_mult(c)); break;
+            case 1: inst_adjust(c, IP_WAVE_VOL, 0, d); break;
+            case 2: modal_open_pick_wave(c); break;
+            default: toast(c, "K4: UNUSED HERE"); break;
+        }
+        return;
+    }
     switch (k) {
-        case 0:
-            /* A wave instrument's K1 edits the sample under the cursor, so the
-               graph changes as you turn (feature 016). */
-            if (voice == BAX_VOICE_WAVE)
-                inst_adjust(c, IP_WAVE_SAMPLE, c->wave_cursor, d * step_mult(c));
-            else inst_adjust(c, primary_param(voice), 0, d);
+        case 0: inst_adjust(c, primary_param(voice), 0, d); break;
+        case 1: inst_adjust(c, IP_ENV_LEVEL, 0, d); break;
+        case 2: inst_adjust(c, IP_ENV_PERIOD, 0, d); break;
+        default:
+            if (voice == BAX_VOICE_NOISE) inst_adjust(c, IP_LENGTH, 0, d * step_mult(c));
+            else toast(c, "K4: UNUSED HERE");
             break;
-        case 1:
-            /* A wave has no separate vol=: its level is the wave volume. */
-            inst_adjust(c, voice == BAX_VOICE_WAVE ? IP_WAVE_VOL : IP_VOL, 0, d);
-            break;
-        case 2: instrument_select_knob(c, d); break;
-        default: inst_adjust(c, IP_LENGTH, 0, d * step_mult(c)); break;
+    }
+}
+
+/* Sweep mode cycle for the ENV sweep view (OFF -> UP -> DOWN). */
+static void sweep_mode_step(composer_t *c, int d) {
+    int on = edit_inst_get(c->song, (size_t)c->inst, IP_SWEEP_PRESENT, 0) > 0;
+    int dir = edit_inst_get(c->song, (size_t)c->inst, IP_SWEEP_DIR, 0);
+    int mode = !on ? 0 : (dir == BAX_SWEEP_DIR_UP ? 1 : 2);
+    int next = clampi(mode + d, 0, 2);
+    if (next == mode) return;
+    if (next == 0) {
+        inst_adjust(c, IP_SWEEP_PRESENT, 0, -1);
+    } else {
+        if (!on) inst_adjust(c, IP_SWEEP_PRESENT, 0, 1);
+        {
+            int want = next == 1 ? BAX_SWEEP_DIR_UP : BAX_SWEEP_DIR_DOWN;
+            if (dir != want) inst_adjust(c, IP_SWEEP_DIR, 0, want - dir);
+        }
     }
 }
 
 static void env_knob(composer_t *c, int k, int d) {
     if (k == 3) {
-        /* K4 had no per-envelope meaning; instrument selection lives on the
-         * instrument screen (K3) and SELECT. */
+        /* K4 had no per-envelope meaning. */
         toast(c, "K4: UNUSED HERE");
         return;
     }
     int voice = composer_voice(c);
+    if (voice == BAX_VOICE_PULSE1 && c->env_sweep) {
+        if (k == 0) inst_adjust(c, IP_SWEEP_TIME, 0, d);
+        else if (k == 1) sweep_mode_step(c, d);
+        else inst_adjust(c, IP_SWEEP_SHIFT, 0, d);
+        return;
+    }
     if (voice == BAX_VOICE_WAVE) {
         if (k == 0) {
             inst_adjust(c, IP_WAVE_SAMPLE, c->wave_cursor, d * step_mult(c));
         } else if (k == 1) {
             inst_adjust(c, IP_WAVE_VOL, 0, d);
-        } else if (need_instrument(c)) {
-            c->wave_preset = (uint8_t)clampi((int)c->wave_preset + d, 0, EDIT_WAVE_PRESETS - 1);
-            done(c, edit_inst_wave_preset(c->song, (size_t)c->inst, c->wave_preset));
+        } else {
+            modal_open_pick_wave(c);
         }
         return;
     }
@@ -972,7 +1168,10 @@ static void mix_knob(composer_t *c, int k, int d) {
             if (c->song->instruments[i].type == BAX_VOICE_WAVE)
                 done(c, edit_inst_adjust(c->song, (size_t)i, IP_WAVE_VOL, 0, d));
             else
-                done(c, edit_inst_adjust(c->song, (size_t)i, IP_VOL, 0, d));
+                /* Pulse/noise use the hardware envelope's initial level; a plain
+                 * vol= is never rendered on those voices (feature 016 follow-up).
+                 * Wave channel level IS its wave volume (handled above). */
+                done(c, edit_inst_adjust(c->song, (size_t)i, IP_ENV_LEVEL, 0, d));
             break;
         }
         case 1:
@@ -1086,8 +1285,18 @@ static void cursor_enc(composer_t *c, int d) {
             sequence_cursor(c, d);
             break;
         case PG_INSTRUMENT:
-            if (composer_voice(c) == BAX_VOICE_WAVE) wave_cursor_move(c, d);
-            else instrument_select_knob(c, d);
+            /* EDIT+CURSOR moves the wave sample cursor; bare CURSOR keeps the
+               instrument list. Turning past the last instrument asks to add a
+               new one (the same rule as a new pattern). */
+            if (composer_voice(c) == BAX_VOICE_WAVE && c->edit_down) {
+                wave_cursor_move(c, d);
+            } else if (d > 0 && !c->edit_down &&
+                       (c->song->instrument_count == 0 ||
+                        c->inst >= (int)c->song->instrument_count - 1)) {
+                modal_open_new_instrument(c);
+            } else {
+                instrument_select_knob(c, d);
+            }
             break;
         case PG_ENV:
             if (composer_voice(c) == BAX_VOICE_WAVE) wave_cursor_move(c, d);
@@ -1114,12 +1323,12 @@ static void page_enc(composer_t *c, int d) {
             move_step(c, d * STEPS_PER_PAGE);
             break;
         case PG_INSTRUMENT:
-            /* A page is 8 instruments — or one wave window on a wave instrument. */
-            if (composer_voice(c) == BAX_VOICE_WAVE) wave_window_page(c, d);
-            else instrument_select_knob(c, d * INSTR_PER_PAGE);
+            /* PAGE pages the instrument list by 8 for every voice. The wave
+               sample walk belongs to the ENV editor (feature 015 follow-up). */
+            instrument_select_knob(c, d * INSTR_PER_PAGE);
             break;
         case PG_ENV:
-            if (composer_voice(c) == BAX_VOICE_WAVE) wave_window_page(c, d);
+            if (composer_voice(c) == BAX_VOICE_WAVE) wave_page_walk(c, d);
             else toast(c, "PAGE: WAVE INSTRUMENT ONLY");
             break;
         case PG_SEQUENCE:
@@ -1141,6 +1350,12 @@ void composer_encoder(composer_t *c, ctl_encoder_t e, int delta) {
     ctl_control_t ctl = { CTL_ENCODER, (uint8_t)e };
     ctl_ctx_t ctx;
     composer_ctl_ctx(c, &ctx);
+    /* K4 has no normal job on a pulse/wave Instrument page, but EDIT+K4 is
+       DELETE. Bypass the unused gate so the combo reaches the page handler. */
+    if (page == PG_INSTRUMENT && c->edit_down && e == ENC_K4) {
+        modal_open_delete_inst(c);
+        return;
+    }
     if (ctl_job(page, ctl, &ctx).unused) {
         char buf[COMPOSER_TOAST_LEN];
         ctl_unused_text(page, ctl, &ctx, buf, sizeof(buf));
@@ -1178,6 +1393,7 @@ static void open_page(composer_t *c, page_t page) {
         }
     }
     if (page == PG_ENV && composer_voice(c) == BAX_VOICE_WAVE) { c->wave_cursor = 0; c->wave_scroll = 0; }
+    if (page == PG_ENV) c->env_sweep = 0;
     nav_open(&c->nav, page);
     c->redraw |= CW_ALL;
 }
@@ -1287,7 +1503,9 @@ static void select_button(composer_t *c) {
             break;
         }
         case PG_INSTRUMENT:
-            if (need_instrument(c)) {
+            if (c->edit_down) {
+                modal_open_new_instrument(c);
+            } else if (need_instrument(c)) {
                 done(c, edit_channel_set_inst(c->song, c->channel, (size_t)c->inst));
             }
             break;
@@ -1298,11 +1516,16 @@ static void select_button(composer_t *c) {
             body(c);
             break;
         case PG_ENV:
-            if (composer_voice(c) != BAX_VOICE_WAVE) {
-                toast(c, "NOT A WAVE INSTRUMENT");
+            if (composer_voice(c) == BAX_VOICE_WAVE) {
+                modal_open_pick_wave(c);
+            } else if (composer_voice(c) == BAX_VOICE_PULSE1) {
+                c->env_sweep = (uint8_t)!c->env_sweep;
+                c->redraw |= CW_ALL;
+                toast(c, c->env_sweep ? "SWEEP" : "ENVELOPE");
             } else {
-                c->wave_preset = (uint8_t)((c->wave_preset + 1) % EDIT_WAVE_PRESETS);
-                done(c, edit_inst_wave_preset(c->song, (size_t)c->inst, c->wave_preset));
+                /* Pulse 2/noise have no list here: SELECT is DONE. */
+                nav_goto(&c->nav, SCREEN_INSTRUMENT);
+                c->redraw |= CW_ALL;
             }
             break;
         case PG_LFO: {

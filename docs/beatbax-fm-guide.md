@@ -119,7 +119,7 @@ Every control has a job on every page or an explicit on-screen "unused here" mes
 | SONG, structured | Pattern tile · Role instrument · Tempo · Form | open pattern (`SEL`) · tile = `EDIT`+K1 · `+` tile = `SEL` adds a section (asks first) · section = SELECT knob, rename = `EDIT`+SELECT knob, role = ALGORITHM knob |
 | SEQUENCE | Tile pattern · Octave · Bind seq · — | add next pattern (`SEL`) · remove `EDIT`+`SEL`, move `EDIT`+cursor · PAGE = channel lane |
 | PATTERN | Note · Length · Pattern · Effect | clear step (`SEL`) · rename `EDIT`+K3, note's instrument `EDIT`+K4, hold `EDIT`+`SEL`, stay `EDIT`+key |
-| INSTRUMENT | Duty / Wave vol / Width · Volume · Instrument · Length | use for channel (`SEL`) |
+| INSTRUMENT | Duty / Level / Period · Sample / Wave vol / Preset · Width / Level / Period / Length · — | use for channel (`SEL`); `EDIT`+cursor = wave sample; `EDIT`+SEL = new, `EDIT`+K3 = rename, `EDIT`+K4 = delete |
 | MIX | Level · Mute · Solo · Channel | mute (`SEL`) · solo `EDIT`+`SEL` |
 
 Detail pages (`ENV`, `LFO`, `FX`, `ARP`, `GLO`) are listed further down.
@@ -261,23 +261,65 @@ whole song.
 
 ## Instrument screen
 
-K3 (or the cursor knob) picks the instrument; the **PAGE knob jumps 8** through the song's
-instrument list. `SEL` assigns the selected instrument to the channel.
-`K1` is the voice's primary parameter: **Duty** on pulse, **Sample** on wave, **Width**
-on noise. On a wave instrument K1 edits the sample under the highlighted bar (all 16 or 32
-samples are drawn), the cursor walks the samples, PAGE jumps 16 of them and K2 is the wave
-volume, so the graph on the page is the editor: what you turn is what you see.
+The same page for every voice: the **SELECT knob (`CURSOR`)** picks the instrument one at a
+time and the **ALGORITHM knob (`PAGE`)** jumps 8 through the list, clamped; the header shows
+the position and the page block when the song has more than eight instruments (e.g.
+`9/10 P2/2`), and the voice label is right-aligned so long names cannot overwrite it.
+`SEL` assigns the selected instrument to the channel.
 
-| Voice | K1 | K2 | K4 |
-|-------|----|----|----|
-| Pulse 1 / 2 | Duty (12.5 / 25 / 50 / 75 %) | Volume (`AUTO` = envelope) | Length |
-| Wave | Wave vol (0 / 25 / 50 / 100 %) | `UNUSED HERE` | Length |
-| Noise | Width (7 = metallic, 15 = white) | Volume | Length |
+| Voice | K1 | K2 | K3 | K4 |
+|-------|----|----|----|----|
+| Pulse 1 / 2 | Duty (12.5 / 25 / 50 / 75 %) | Level (envelope start 0–15) | Period (0–7) | `UNUSED HERE` |
+| Wave | Sample under the cursor | Wave vol (0 / 25 / 50 / 100 %) | Preset picker (11 default waves) | `UNUSED HERE` |
+| Noise | Width (7 = metallic, 15 = white) | Level (envelope start 0–15) | Period (0–7) | Length (NR41, `OFF` / 0–63) |
 
-![Instrument screen](ui/screenshots/instrument.png)
+Values appear **once**, in the K1–K4 strip; the graph above is the visual. It previews the
+**envelope** (level → direction → period) for pulse and noise, with a small rail for the four
+duty stops (pulse) or the two widths (noise). **K2** is that envelope's start level and **K3**
+its period, because on a Game Boy pulse/noise channel the volume IS the hardware envelope —
+BeatBax does not render a separate constant `vol=` on these voices (it is kept for round-trip
+only, but not re-synthesised). **LENGTH** is only shown on noise (`K4`, the NR41 counter); a
+pulse or wave `length=` is also preserved but not rendered. On a wave instrument the graph is
+the wave with a **dim sample cursor**: `K1` edits that sample and `EDIT`+`CURSOR` moves it;
+`ENV` is the full editor with a bright cursor.
 
-The envelope graph shows the hardware envelope of the selected instrument. `ENV` opens the
-detail page for the same instrument.
+![Instrument screen — pulse](ui/screenshots/instrument.png)
+![Instrument screen — wave](ui/screenshots/instrument-wave.png)
+![Instrument screen — noise](ui/screenshots/instrument-noise.png)
+
+**Sweep (Pulse 1).** Press `ENV` on a Pulse 1 instrument: the graph has two tabs,
+**ENVELOPE** and **SWEEP**, with the active one filled. `SEL` switches between them (and the title
+bar changes too, so the page never reads as an envelope while you are editing the sweep):
+`K1` time (0–7), `K2` mode (`OFF` / `UP` / `DOWN`), `K3` shift (0–7). The graph is a stepped
+sweep ladder, not an amplitude envelope. Edits are **live** and the note keys audition the
+change; `SEL` switches back to `ENVELOPE`, `HOME` returns to the Instrument screen. Pulse 2 has
+no hardware sweep.
+
+**Wave presets.** `K3` on the wave Instrument page (or `K3`/`SEL = WAVE LIST` on `ENV`) opens
+**PICK WAVE**: the 11 default waves of hUGETracker (public domain), each with a shape preview —
+`PULSE 12`, `PULSE 25`, `SQUARE`, `PULSE 75`, `SAW`, `TRIANGLE`, `SINE`, `BUZZ`, `ORGAN`,
+`HARMONIC`, `METAL`. Choosing a different shape asks `REPLACE WAVE?` because hand edits will be
+lost (`SEL` = replace, `HOME` = keep). A wave that does not match a preset shows `CUSTOM`.
+
+![PICK WAVE](ui/screenshots/dialog-pick-wave.png)
+![REPLACE WAVE?](ui/screenshots/dialog-confirm-wave.png)
+
+**New / rename / delete.** Turn `CURSOR` past the last instrument (or hold `EDIT` and press
+`SEL`) and the card asks for a **type**: `PULSE1`, `PULSE2`, `WAVE` or `NOISE`. `CURSOR`/`K1`/
+`K2`/`PAGE` pick the type, `SEL` creates, `HOME` cancels. It adds `INST1`, `INST2`, … (pulse
+duty 50 ; wave default triangle ; noise width 15) and selects it. `PAGE` only clamps. On the
+Instrument page `EDIT`+`K3` renames the instrument (every reference follows the new name) and
+`EDIT`+`K4` asks before deleting — an instrument still referenced by a channel, a pattern or a
+seq override is refused with `INSTRUMENT IS IN USE`.
+
+The envelope graph (`ENV`) shows the hardware envelope of a pulse/noise instrument; on a wave
+instrument `ENV` is the wave editor (`K1` sample, `K2` wave vol, `K3` preset picker, `CURSOR`/`PAGE`
+move the samples). A long instrument name is truncated with `..` and never reaches the voice
+label:
+
+![Long instrument name](ui/screenshots/instrument-long-name.png)
+![SWEEP view](ui/screenshots/sweep-view.png)
+![Instrument type picker](ui/screenshots/dialog-new-instrument.png)
 
 ## Mix screen
 
@@ -286,7 +328,7 @@ to the song (`MUTE/SOLO: NOT SAVED` on the screen), so the file always keeps eve
 
 | Control | Job |
 |---------|-----|
-| K1 | instrument volume of the channel (the instrument's `vol`; a **wave** channel's level is its wave volume) |
+| K1 | channel level: a **wave** channel's level is its wave volume; pulse/noise use the hardware envelope's start level (`env.level`), since a plain `vol=` is not rendered on those voices |
 | K2 | mute / unmute |
 | K3 | solo / unsolo (exclusive — one channel at a time, overrides mute) |
 | K4 / cursor | channel |
@@ -301,8 +343,9 @@ Jump buttons open these from any screen; `HOME` returns to the screen you came f
 
 | Button | Page | K1 / K2 / K3 / K4 | `SEL` |
 |--------|------|-------------------|-------|
-| `ENV` | Envelope | Level / Direction / Period / `UNUSED HERE` | — |
-| `ENV` (wave) | Wave draw | Sample / Wave vol / Preset / `UNUSED HERE` | next preset |
+| `ENV` | Envelope | Level / Direction / Period / `UNUSED HERE` | `SWEEP` (Pulse 1) / `DONE` |
+| `ENV` (sweep) | Sweep | Time / Mode / Shift / `UNUSED HERE` | `ENVELOPE` |
+| `ENV` (wave) | Wave draw | Sample / Wave vol / Preset picker / `UNUSED HERE` | `WAVE LIST` |
 | `LFO` | Vibrato | Depth / Rate / Waveform / Effect | new vibrato |
 | `FX` | Effects | Effect / Step / Pattern / Note | apply the effect to the note |
 | `ARP` | Arpeggio | Semi 1 / Semi 2 / Semi 3 / Effect | new arpeggio |
@@ -312,13 +355,15 @@ Jump buttons open these from any screen; `HOME` returns to the screen you came f
 hardware envelope. The graph on the instrument page redraws as you turn.
 
 ![Envelope page](ui/screenshots/envelope.png)
+![Wave draw page — PAGE walks 16 samples](ui/screenshots/envelope-wave.png)
 
 **Wave draw** (the `ENV` page of a wave instrument). The wave channel plays 16 or 32 4-bit
 samples and the page draws them **all**, with the selected one outlined. K1 sets that sample,
 the **cursor knob** walks them one at a time and the **PAGE knob jumps 16**, K2 the wave
-volume, K3 picks a preset (triangle / saw / square / sine), `SEL` steps to the next preset.
-Selecting the page jumps the cursor back to sample 0. A pulse or noise instrument has no wave
-to draw, so `PAGE` there answers `PAGE: WAVE INSTRUMENT ONLY`.
+volume. K3 opens **PICK WAVE** (the 11 hUGETracker defaults), and `SEL` = `WAVE LIST`; choosing
+a different shape asks `REPLACE WAVE?` so hand edits are not lost. Selecting the page jumps the
+cursor back to sample 0. A pulse or noise instrument has no wave list there, so `CURSOR`/`PAGE`
+answer `UNUSED HERE` (the envelope/sweep page uses `SEL` instead).
 
 **Vibrato / Arpeggio.** `LFO` shapes the selected vibrato (`Depth`, `Rate`,
 `Waveform`), `ARP` the selected arpeggio (three semitone offsets, `OFF` = unused);
@@ -391,9 +436,10 @@ Reference for the whole language surface: [`docs/song-model.md`](song-model.md).
 | Sequence (classic / structured) | `sequence.png`, `sequence-structured.png` |
 | Pattern | `pattern.png` (all three badge chips on step 4) |
 | Pattern dialogs | `dialog-new-pattern.png`, `dialog-rename.png` |
-| Instrument | `instrument.png`, `instrument-structured.png` |
+| Instrument | `instrument.png`, `instrument-wave.png`, `instrument-noise.png`, `instrument-long-name.png`, `instrument-structured.png` |
+| Wave picker / SWEEP / new & delete | `dialog-pick-wave.png`, `dialog-confirm-wave.png`, `sweep-view.png`, `dialog-new-instrument.png`, `dialog-delete-instrument.png` |
 | Mix | `mix.png`, `mix-structured.png` |
-| Envelope / wave draw | `envelope.png` |
+| Envelope / wave draw | `envelope.png`, `envelope-wave.png` |
 | Vibrato / Arpeggio | `vibrato.png`, `arpeggio.png` |
 | Effects | `effects.png` |
 | Song settings | `settings.png` |

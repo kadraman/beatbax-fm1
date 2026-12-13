@@ -98,9 +98,9 @@ static const char *const k_knobs[PG_COUNT][4] = {
     /* PG_SONG       */ { "TEMPO", "STEPS/BAR", "CHANNEL", "INSTRUMENT" },
     /* PG_SEQUENCE   */ { "PATTERN", "OCTAVE", "BIND SEQ", "UNUSED HERE" },
     /* PG_PATTERN    */ { "NOTE", "LENGTH", "PATTERN", "EFFECT" },
-    /* PG_INSTRUMENT */ { "@PRIMARY", "VOLUME", "INSTRUMENT", "LENGTH" },
+    /* PG_INSTRUMENT */ { "@PRIMARY", "LEVEL", "PERIOD", "UNUSED HERE" },
     /* PG_MIX        */ { "LEVEL", "MUTE", "SOLO", "CHANNEL" },
-    /* PG_ENV        */ { "@ENV1", "@ENV2", "@ENV3", "INSTRUMENT" },
+    /* PG_ENV        */ { "@ENV1", "@ENV2", "@ENV3", "UNUSED HERE" },
     /* PG_LFO        */ { "DEPTH", "RATE", "WAVEFORM", "EFFECT" },
     /* PG_FX         */ { "EFFECT", "STEP", "PATTERN", "NOTE" },
     /* PG_ARP        */ { "SEMI 1", "SEMI 2", "SEMI 3", "EFFECT" },
@@ -130,7 +130,7 @@ static const char *const k_page[PG_COUNT] = {
 };
 static const char *const k_select[PG_COUNT] = {
     "MAKE SECTIONAL", "ADD TILE", "CLEAR STEP", "USE FOR CHANNEL", "MUTE (EDIT: SOLO)",
-    "NEXT WAVE PRESET (WAVE)", "NEW VIBRATO", "APPLY EFFECT", "NEW ARPEGGIO", "NEW SONG"
+    "WAVE LIST", "NEW VIBRATO", "APPLY EFFECT", "NEW ARPEGGIO", "NEW SONG"
 };
 static const char *const k_edit[PG_COUNT] = {
     "PATTERN / APPEND (+K3)", "REMOVE (+SELECT); MOVE (+CURSOR)", "HOLD (+SELECT); STAY (+KEY)", NULL, "SOLO (+SELECT)",
@@ -138,15 +138,22 @@ static const char *const k_edit[PG_COUNT] = {
 };
 
 const char *ctl_knob_label(page_t page, int k, const ctl_ctx_t *ctx) {
-    static const ctl_ctx_t dflt = { 0, 0 };
+    static const ctl_ctx_t dflt = { 0, 0, 0 };
     if (!ctx) ctx = &dflt;
     if ((unsigned)page >= (unsigned)PG_COUNT || k < 0 || k > 3) return "?";
     int voice = ctx->voice;
     const char *s = (page == PG_SONG && ctx->structured) ? k_song_knobs_structured[k]
                                                          : k_knobs[page][k];
+    if (page == PG_ENV && ctx->sweep_view && voice == BAX_VOICE_PULSE1) {
+        static const char *const sw[4] = { "TIME", "MODE", "SHIFT", "UNUSED HERE" };
+        return sw[k];
+    }
     if (s[0] != '@') {
-        if (page == PG_INSTRUMENT && k == 1 && voice == BAX_VOICE_WAVE) return "WAVE VOL";
-        if (page == PG_ENV && k == 3) return "UNUSED HERE";
+        if (page == PG_INSTRUMENT && voice == BAX_VOICE_WAVE) {
+            static const char *const wave[4] = { "SAMPLE", "WAVE VOL", "PRESET", "UNUSED HERE" };
+            return wave[k];
+        }
+        if (page == PG_INSTRUMENT && voice == BAX_VOICE_NOISE && k == 3) return "LENGTH";
         return s;
     }
     if (strcmp(s, "@PRIMARY") == 0) {
@@ -164,7 +171,7 @@ const char *ctl_knob_label(page_t page, int k, const ctl_ctx_t *ctx) {
 }
 
 ctl_job_t ctl_job(page_t page, ctl_control_t c, const ctl_ctx_t *ctx) {
-    static const ctl_ctx_t dflt = { 0, 0 };
+    static const ctl_ctx_t dflt = { 0, 0, 0 };
     if (!ctx) ctx = &dflt;
     const int structured = ctx->structured;
     ctl_job_t j = { "UNUSED HERE", 1 };
@@ -176,7 +183,14 @@ ctl_job_t ctl_job(page_t page, ctl_control_t c, const ctl_ctx_t *ctx) {
                 case BTN_SEQ: s = "NEXT SCREEN"; break;
                 case BTN_HOME: s = "BACK (HOLD: HELP)"; break;
                 case BTN_SELECT:
-                    s = (page == PG_SONG) ? song_select_label(structured) : k_select[page];
+                    if (page == PG_ENV) {
+                        if (ctx->voice == BAX_VOICE_WAVE) s = "WAVE LIST";
+                        else if (ctx->voice == BAX_VOICE_PULSE1)
+                            s = ctx->sweep_view ? "ENVELOPE" : "SWEEP";
+                        else s = "DONE (BACK)";
+                    } else {
+                        s = (page == PG_SONG) ? song_select_label(structured) : k_select[page];
+                    }
                     break;
                 case BTN_ENV: s = "ENVELOPE PAGE"; break;
                 case BTN_LFO: s = "VIBRATO PAGE"; break;
@@ -186,7 +200,10 @@ ctl_job_t ctl_job(page_t page, ctl_control_t c, const ctl_ctx_t *ctx) {
                 case BTN_OCT_DOWN: s = "OCTAVE DOWN"; break;
                 case BTN_OCT_UP: s = "OCTAVE UP"; break;
                 case BTN_EDIT:
-                    s = (page == PG_SONG) ? song_edit_label(structured) : k_edit[page];
+                    if (page == PG_INSTRUMENT)
+                        s = "NEW (+SEL) RENAME (+K3) DELETE (+K4)";
+                    else
+                        s = (page == PG_SONG) ? song_edit_label(structured) : k_edit[page];
                     break;
                 case BTN_PLAY: s = "PLAY / STOP"; break;
                 case BTN_REC: s = "REC (NOT YET: 007)"; break;
@@ -202,10 +219,12 @@ ctl_job_t ctl_job(page_t page, ctl_control_t c, const ctl_ctx_t *ctx) {
                 if (s && strcmp(s, "UNUSED HERE") == 0) s = NULL;
             } else if (c.index == ENC_CURSOR) {
                 s = (page == PG_SONG) ? song_cursor_label(structured) : k_cursor[page];
-                if (page == PG_INSTRUMENT && ctx->voice == BAX_VOICE_WAVE) s = "SAMPLE";
+                if (page == PG_ENV && ctx->voice != BAX_VOICE_WAVE) s = NULL;
+                else if (page == PG_ENV) s = "WAVE SAMPLE";
             } else if (c.index == ENC_PAGE) {
                 s = (page == PG_SONG) ? song_page_label(structured) : k_page[page];
-                if (page == PG_INSTRUMENT && ctx->voice == BAX_VOICE_WAVE) s = "PAGE OF 16 SAMPLES";
+                if (page == PG_ENV && ctx->voice != BAX_VOICE_WAVE) s = NULL;
+                else if (page == PG_ENV) s = "PAGE OF 16 SAMPLES";
             } else if (c.index == ENC_FINE) {
                 s = "FINE / COARSE STEP";
             }
