@@ -70,9 +70,10 @@
 - [X] T901 Re-run the EMU/HW rows in `docs/hardware/checklist-013.md` (row 14 and the re-test list)
       and `checklist-014.md` (rows 5 and 8–10) on the rebuilt image.
       Signed 2026-12-13: checklist-013 row 14 and re-test items 1, 4, 5, 7; checklist-014 rows 8–10;
-      checklist-016 rows 14–16. **Still unsigned:** re-test items 2 (`NEW SECTION?` card + K4 form
-      switch), 3 (Sequence `ADD WHICH PATTERN?` / `PAGE` lanes / K4 `UNUSED HERE`), 6 (`EDIT`+`SELECT`
-      `RENAME SECTION`), 8 (Mix `K1` on the wave channel) and 9 (on-device help card / matrix), plus
-      checklist-014 row 5 on hardware and the 16-sample `wavekick` clamp in re-test item 4.
-- [X] T902 When the re-test passes, move this folder to `specs/complete/015-panel-fixes/` and update
-      `specs/STATUS.md`.
+      checklist-016 rows 14–16. Signed 2026-12-18 (operator re-test pass): re-test items 2
+      (`NEW SECTION?` card + K4 form switch), 3 (Sequence `ADD WHICH PATTERN?` / `PAGE` lanes / K4
+      `UNUSED HERE`), 6 (`EDIT`+`SELECT` `RENAME SECTION`), 8 (Mix `K1` on the wave channel) and 9
+      (on-device help card / matrix), checklist-014 row 5 on hardware, and the 16-sample `wavekick`
+      clamp in re-test item 4.
+- [X] T902 Move this folder to `specs/complete/015-panel-fixes/` (done 2026-12-18) and update
+      `specs/STATUS.md` and `README.md`.

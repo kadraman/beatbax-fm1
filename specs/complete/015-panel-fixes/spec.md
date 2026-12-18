@@ -2,10 +2,10 @@
 title: "Panel fixes from the 013/014 hardware pass"
 id: 15
 slug: "panel-fixes"
-status: in-progress
+status: complete
 authors: ["kadraman"]
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-18
 issue: "https://github.com/kadraman/beatbax-fm1/issues/32"
 area: ui
 ---
