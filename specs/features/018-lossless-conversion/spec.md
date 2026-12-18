@@ -12,7 +12,7 @@ related:
   - "specs/features/017-song-form-ownership/spec.md"
   - "specs/complete/012-shared-visual-vocabulary/spec.md"
   - "specs/complete/013-song-navigation/spec.md"
-  - "specs/features/015-panel-fixes/spec.md"
+  - "specs/complete/015-panel-fixes/spec.md"
   - "specs/global/song-model.md"
 ---
 
@@ -160,4 +160,4 @@ form and `channel auto`, and no `seq` definition the conversion consumed.
 - `specs/global/song-model.md` ("refuse unsupported constructs with a named reason"; no invented
   syntax)
 - `specs/complete/012-shared-visual-vocabulary/spec.md` (the conversion was introduced here)
-- `specs/features/015-panel-fixes/spec.md` (`NEW SECTION?` card; the conversion notice)
+- `specs/complete/015-panel-fixes/spec.md` (`NEW SECTION?` card; the conversion notice)

@@ -56,17 +56,22 @@ Image: `make build` (WSL) → `firmware/app/build/beatbax-fm1.bin`, then `make p
 
 ### Re-test list on the next build (feature 015)
 
+**All items signed:** 1, 4, 5, 7 on 2026-12-13; 2, 3, 6, 8, 9 and the 16-sample `wavekick` clamp on
+2026-12-18 (operator re-test pass on the 015 image). Feature 015 is `complete` —
+[`specs/complete/015-panel-fixes/`](../../specs/complete/015-panel-fixes/).
+
 1. K1–K4 values readable at arm's length (normal font now). **Signed 2026-12-13.**
 2. Song builder: `SEL` on the `+` tile asks `NEW SECTION?` (SEL = yes, HOME = no); K4 switches forms.
+   **Signed 2026-12-18 (operator).**
 3. Sequence: `SEL` asks `ADD WHICH PATTERN?` (existing patterns + `NEW PATTERN`); PAGE walks lanes;
    K4 says `UNUSED HERE`. On a **structured** song the strip reads `PATTERN` / `UNUSED HERE` /
    `UNUSED HERE` / `UNUSED HERE` (it used to print the classic `OCTAVE` / `BIND SEQ` and refuse
-   them); on a classic song `OCTAVE` and `BIND SEQ` still edit.
+   them); on a classic song `OCTAVE` and `BIND SEQ` still edit. **Signed 2026-12-18 (operator).**
 4. Wave instrument page (Instrument): the whole wave is drawn with a **dim sample cursor**; K1
    edits the sample, `EDIT`+CURSOR moves the cursor, K2 is the wave volume, K3 the preset picker,
    K4 `UNUSED HERE`. Press `ENV` for the editor with a bright cursor: K1 sample, K2 wave vol, K3
    preset, CURSOR walks samples, PAGE walks 16 and the header names the block (e.g.
-   `WAVE 32 (16-31)`).
+   `WAVE 32 (16-31)`). The 16-sample `wavekick` clamp is **signed 2026-12-18 (operator)**.
 5. Pulse/noise instrument page: the **envelope preview** with a duty rail (12.5/25/50/75) or a
    width rail (7/15) is shown; K1 changes the rail marker, K2 is the envelope LEVEL and K3 the
    PERIOD (these are the real hardware volume on a Game Boy — a separate `vol=` is not rendered),
@@ -75,9 +80,11 @@ Image: `make build` (WSL) → `firmware/app/build/beatbax-fm1.bin`, then `make p
    when the song has more than eight instruments. On every voice CURSOR/PAGE move the instrument
    list.
 6. Song builder: `EDIT` + the SELECT knob renames the current section (`RENAME SECTION`); every
-   form that lists it follows the new name.
+   form that lists it follows the new name. **Signed 2026-12-18 (operator).**
 7. Wave editor: all 16 **or** 32 samples are drawn (whatever the instrument holds); the header names
    the current block (`WAVE 16 (0-15)` / `WAVE 32 (16-31)`) and PAGE walks 16.
 8. Mix: `K1` changes the level on **every** channel, including the wave channel (bass).
+   **Signed 2026-12-18 (operator).**
 9. The help card and `docs/ui/controls-matrix.md` show the wave map (`SAMPLE` / `PAGE OF 16
    SAMPLES`) on a wave instrument and `WAVE INSTRUMENT ONLY` for `PAGE` on a pulse envelope page.
+   **Signed 2026-12-18 (operator).**

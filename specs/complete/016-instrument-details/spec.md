@@ -118,6 +118,6 @@ Follow-up to the uniform Instrument page (015 revision). Four gaps the panel sho
 
 ## References
 
-- `specs/features/015-panel-fixes/spec.md` (uniform Instrument map)
+- `specs/complete/015-panel-fixes/spec.md` (uniform Instrument map)
 - `specs/global/ui.md` (movement encoders, dialogs)
 - hUGETracker (`SuperDisk/hUGETracker`, public domain) default wave bank

@@ -12,7 +12,7 @@ related:
   - "specs/complete/005-graphical-composer/spec.md"
   - "specs/complete/012-shared-visual-vocabulary/spec.md"
   - "specs/complete/013-song-navigation/spec.md"
-  - "specs/features/015-panel-fixes/spec.md"
+  - "specs/complete/015-panel-fixes/spec.md"
   - "specs/features/018-lossless-conversion/spec.md"
 ---
 
@@ -214,6 +214,6 @@ purpose since 012.
 - `specs/complete/005-graphical-composer/spec.md` D1/D8 (screen order, Song meaning)
 - `specs/complete/012-shared-visual-vocabulary/spec.md` (Song = section/form builder)
 - `specs/complete/013-song-navigation/spec.md` (CURSOR = section, PAGE = role, the `+` stop)
-- `specs/features/015-panel-fixes/spec.md` (Song K4 = FORM, `NEW SECTION?` card, Sequence page)
+- `specs/complete/015-panel-fixes/spec.md` (Song K4 = FORM, `NEW SECTION?` card, Sequence page)
 - `specs/features/018-lossless-conversion/spec.md` (what `MAKE SECTIONAL` must refuse)
 - `specs/global/ui.md`, `docs/song-model.md` §8–§9
